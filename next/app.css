@@ -396,3 +396,5 @@ button.row{transition:background var(--t-fast)} button.row:active{background:col
 .prayer::before,.ev-hero::before,.card::before,.card::after{pointer-events:none}
 .pl-country{font-size:.95rem;color:var(--gold2);margin:1rem .3rem .4rem}.pl-country:first-child{margin-top:.2rem}
 .row>div:first-child{flex:1 1 11rem;min-width:0}
+.m-rep{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:.5rem;padding:.45rem .5rem .45rem .9rem;border-radius:var(--r-pill);background:color-mix(in srgb,var(--gold) 14%,var(--surface));border:1px solid color-mix(in srgb,var(--gold) 40%,transparent);opacity:0;animation:fade .25s var(--ease) forwards}
+.m-rep[hidden]{display:none}.m-rep span{font-weight:600;color:var(--gold2);font-size:.9rem;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.m-rep .btn{min-height:2.75rem;padding:.4rem .9rem;font-size:.9rem}

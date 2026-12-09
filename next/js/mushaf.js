@@ -26,6 +26,7 @@ export async function openMushaf(host, mode, navFn, opts = {}) {
     <footer class="m-dock">
       <div class="m-load" id="m-load" hidden><span>تجهيز السمع على جهازك (مرة واحدة)…</span><div class="bar"><i id="m-fill"></i></div></div>
       <div class="m-chips"><button class="chip" id="h-chip" hidden></button><button class="chip gold" id="h-end" hidden>إنهاء وعرض النتيجة</button></div>
+      <div class="m-rep" id="pl-rep" hidden><span id="pl-rep-t" role="status"></span><button class="btn line" id="pl-rep-stop">إيقاف</button><button class="btn gold" id="pl-rep-go">أكمل التلاوة</button></div>
       <p class="m-status" id="m-status" role="status">&nbsp;</p>
       <div class="m-row" id="row-read"><button class="btn line" id="r-prev">السابقة</button><button class="btn line" id="r-idx">الفهرس</button><button class="btn line" id="r-next">التالية</button></div>
       <div class="m-row five" id="row-listen" hidden><span></span><button class="round" id="pl-prev" aria-label="الآية السابقة">${svg('prev')}</button><button class="m-big" id="pl-play" aria-label="تشغيل">${svg('play', 'id="pl-ic"')}</button><button class="round" id="pl-next" aria-label="الآية التالية">${svg('next')}</button><button class="round" id="pl-opts" aria-label="خيارات الاستماع">${svg('gear')}</button></div>
@@ -38,7 +39,9 @@ export async function openMushaf(host, mode, navFn, opts = {}) {
   if (!M.open || !$('mushaf')) return;
   player ||= new Player({ Q, page: () => M.page, goto: p => goto(p), paint: () => paint(),
     ui: (playing, busy) => { const b = $('pl-play'); if (!b) return; b.classList.toggle('on', playing); b.classList.toggle('busy', busy); b.setAttribute('aria-label', playing ? 'إيقاف مؤقت' : 'تشغيل'); $('pl-ic').firstChild.setAttribute('d', IC[playing ? 'pause' : 'play']); },
+    repeat: f => { const el = $('pl-rep'); if (!el) return; el.hidden = !f; if (f) $('pl-rep-t').textContent = `تكرار الآية ${ar(Q.verses[f.vi][1])}: ${ar(f.n)} من ${ar(f.total)}`; },
     info: (line, where) => { if (M.mode === 'listen' && $('m-status')) { $('m-status').textContent = `${where} · ${line}`; $('m-status').className = 'm-status'; } } });
+  M.player = player;                                                   // للفحص الآلي
   M.page = clampP(opts.page ?? store.data.last.page); tracker.reset(Q.firstWordOfPage(M.page)); wire();
   if (opts.word != null) { M.cursor = Q.verseWord[Q.wordVerse[opts.word]]; M.focus = opts.word; M.page = Q.pageOfWord(opts.word); }
   renderPage(0); await enterMode(mode);
@@ -56,7 +59,7 @@ function wire() {
   $('m-back').onclick = () => nav('home'); $('m-where').onclick = $('r-idx').onclick = indexSheet; $('m-opts').onclick = viewSheet;
   $('m-modes').onclick = e => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); };
   $('r-next').onclick = () => goto(M.page + 1); $('r-prev').onclick = () => goto(M.page - 1);
-  $('pl-play').onclick = () => (player.playing ? player.pause() : player.play()); $('pl-next').onclick = () => player.skip(1); $('pl-prev').onclick = () => player.skip(-1); $('pl-opts').onclick = () => player.options();
+  $('pl-play').onclick = () => (player.playing ? player.pause() : player.play()); $('pl-next').onclick = () => player.skip(1); $('pl-prev').onclick = () => player.skip(-1); $('pl-opts').onclick = () => player.options(); $('pl-rep-go').onclick = () => player.endRepeat(true); $('pl-rep-stop').onclick = () => player.endRepeat(false);
   $('mic').onclick = () => (M.session?.live ? (M.session.search ? stopSearch() : pauseListening()) : startListening());
   $('h-hide').onclick = () => { const st = S(); st.hide = !st.hide; store.save(); if (M.session) M.session.hidden = M.session.hidden || st.hide; paint(); updateDock(); if (!M.session) idleStatus(); };
   $('h-left').onclick = () => { if (!M.session) return historySheet(); const g = tracker.peek(); if (g >= 0) { gotoWord(g); paint(); updateDock(); } };
@@ -302,7 +305,7 @@ function ayahSheet(g) {
     body.querySelector('#as-recite').onclick = async () => { close(); if (M.session) await endSession(); if (M.mode !== 'hifz') await setMode('hifz'); M.cursor = first; M.focus = first; paint(); toast('اضغط الميكروفون وابدأ من هذه الآية'); };
     const listen = async o => { close(); if (M.session) await endSession(); if (M.mode !== 'listen') { M.cursor = first; await setMode('listen'); } player.playVerse(vi, o); };
     body.querySelector('#as-play').onclick = () => listen({});
-    body.querySelector('#as-rep').onclick = () => listen({ repeatAyah: Math.max(3, S().ayahRep), from: vi, to: vi });
+    body.querySelector('#as-rep').onclick = () => listen({ repeatAyah: S().ayahRep >= 3 ? S().ayahRep : 5, from: vi, to: vi });
     const cl = body.querySelector('#as-clear'); if (cl) cl.onclick = () => { store.removeHistoryMistake(g); close(); paint(); };
   });
 }

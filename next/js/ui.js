@@ -34,7 +34,7 @@ let sheetDone;
 export const sheet = (html, wire) => new Promise(res => {
   sheetDone?.(); const s = $('sheet'); s.innerHTML = '<div class="grab"></div>' + html; s.scrollTop = 0;
   const close = v => { if (sheetDone !== done) return; sheetDone = null; app().classList.remove('sheet-open'); res(v); }, done = () => close();
-  sheetDone = done; $('scrim').onclick = done; wire?.(s, close); raf2(() => app().classList.add('sheet-open'));
+  sheetDone = done; $('scrim').onclick = done; wire?.(s, close); raf2(() => { if (sheetDone === done) app().classList.add('sheet-open'); });   // لا تفتحها إن أُغلقت قبل أول إطار
 });
 export const confirmSheet = (title, text, yes, danger) => sheet(`<h3>${title}</h3><p class="muted">${text}</p><div class="stack"><button class="btn ${danger ? 'danger' : 'gold'} wide" data-y>${yes}</button><button class="btn line wide" data-n>إلغاء</button></div>`,
   (s, close) => { s.querySelector('[data-y]').onclick = () => close(true); s.querySelector('[data-n]').onclick = () => close(false); });

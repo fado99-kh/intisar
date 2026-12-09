@@ -13,7 +13,7 @@ export class Player {
     Object.assign(this, ctx);
     this.audio = new Audio(); this.audio.preload = 'auto'; this.audio.crossOrigin = 'anonymous';
     this.reciters = null; this.timing = new Map(); this.state = null; this.playing = false;
-    this.sura = 0; this.blobUrl = null; this.from = 0; this.to = 0; this.ayahLeft = 1; this.rangeLeft = 1; this.once = false; this.waiting = null; this.dl = null;
+    this.sura = 0; this.blobUrl = null; this.from = 0; this.to = 0; this.ayahLeft = 1; this.rangeLeft = 1; this.once = false; this.waiting = null; this.dl = null; this.focus = null;
     this.audio.addEventListener('ended', () => this.onVerseEnd(true));
     this.audio.addEventListener('error', () => { if (this.playing) { this.pause(); toast(navigator.onLine ? 'تعذّر تشغيل التلاوة. جرّب قارئاً آخر' : 'لا يوجد اتصال، وهذه السورة غير منزّلة على الجهاز'); } });
     this.tick = this.tick.bind(this);
@@ -29,13 +29,20 @@ export class Player {
   async open(vi) {
     await this.loadReciters(); const Q = this.Q; vi ??= Q.wordVerse[Q.firstWordOfPage(this.page())];
     if (!this.state || vi < this.from || vi > this.to) { this.from = vi; this.to = this.suraEnd(Q.verses[vi][0]); }
-    this.state = { vi, g: -1 }; this.once = false; this.ayahLeft = this.S.ayahRep; this.rangeLeft = this.S.rangeRep; this.refresh(); this.paint();
+    this.focus = null; this.state = { vi, g: -1 }; this.once = false; this.ayahLeft = this.S.ayahRep; this.rangeLeft = this.S.rangeRep; this.refresh(); this.paint();
   }
-  close() { this.pause(); this.state = null; this.paint(); }
+  close() { this.pause(); this.focus = null; this.repeat?.(null); this.state = null; this.paint(); }
+  /** إنهاء «كرّر هذه الآية» والعودة للتلاوة العادية حتى آخر السورة. go: أكمل من الآية التالية فوراً */
+  endRepeat(go) {
+    const f = this.focus; if (!f || !this.state) return; this.focus = null; this.repeat?.(null);
+    this.to = this.suraEnd(this.Q.verses[f.vi][0]); this.ayahLeft = this.S.ayahRep; this.rangeLeft = this.S.rangeRep;
+    if (go) { this.state.vi = Math.min(f.vi + 1, this.to); this.state.g = -1; this.refresh(); this.play(true); } else { this.pause(); this.refresh(); this.paint(); }
+  }
   async playVerse(vi, opts = {}) {
     await this.open(vi);
     if (opts.from != null) { this.from = opts.from; this.to = opts.to; }
-    this.once = !!opts.once; this.ayahLeft = opts.repeatAyah ?? this.S.ayahRep; if (opts.repeatAyah) this.S.ayahRep = opts.repeatAyah;
+    this.once = !!opts.once; this.ayahLeft = opts.repeatAyah ?? this.S.ayahRep;              // التكرار مؤقت لهذه الآية ولا يغيّر الإعدادات
+    this.focus = opts.repeatAyah ? { vi, n: 1, total: opts.repeatAyah } : null; this.repeat?.(this.focus);
     this.state.vi = vi; this.refresh(); await this.play(true);
   }
   async source(s) {
@@ -75,6 +82,12 @@ export class Player {
     const t = this.timing.get(this.reciter().id), vi = this.state.vi, vt = this.verseTiming(t, vi);
     const go = () => {
       this.waiting = null; if (!this.state) return;
+      const f = this.focus;
+      if (f) {                                                                                    // «كرّر هذه الآية»: عدد محدد ثم توقف
+        if (f.n < f.total) { f.n++; this.repeat?.(f); return this.play(true); }
+        this.focus = null; this.repeat?.(null); this.pause(); this.to = this.suraEnd(this.Q.verses[vi][0]); this.ayahLeft = this.S.ayahRep; this.rangeLeft = this.S.rangeRep;
+        this.state.vi = Math.min(vi + 1, this.to); this.state.g = -1; this.refresh(); this.paint(); toast('انتهى تكرار الآية. اضغط تشغيل لتكمل ما بعدها'); return;
+      }
       if (this.ayahLeft === 0 || --this.ayahLeft > 0) return this.play(true);                 // تكرار الآية
       this.ayahLeft = this.S.ayahRep;
       if (this.once) { this.pause(); this.state.g = -1; this.paint(); return; }
@@ -90,7 +103,7 @@ export class Player {
     if (this.S.gap && !this.once) { this.audio.pause(); this.state.g = -1; this.paint(); this.waiting = setTimeout(go, Math.min(30000, (vt[1] - vt[0]) / this.S.speed * 1.15 + 800)); }   // ترديد بعد القارئ
     else go();
   }
-  skip(d) { if (!this.state) return; const vi = Math.max(0, Math.min(this.Q.V - 1, this.state.vi + d)); this.state.vi = vi; this.state.g = -1; this.ayahLeft = this.S.ayahRep;
+  skip(d) { if (!this.state) return; if (this.focus) { this.focus = null; this.repeat?.(null); this.to = this.suraEnd(this.Q.verses[this.state.vi][0]); } const vi = Math.max(0, Math.min(this.Q.V - 1, this.state.vi + d)); this.state.vi = vi; this.state.g = -1; this.ayahLeft = this.S.ayahRep;
     if (vi < this.from) this.from = vi; if (vi > this.to) this.to = vi; this.refresh();
     if (this.playing || this.waiting) this.play(true); else { const p = this.Q.pageOfVerse(vi); if (p !== this.page()) this.goto(p); else this.paint(); } }
   label(vi) { const [s, a] = this.Q.verses[vi]; return `${this.Q.suras[s - 1].name} ${ar(a)}`; }
