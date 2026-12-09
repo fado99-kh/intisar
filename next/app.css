@@ -388,3 +388,5 @@ button.row{transition:background var(--t-fast)} button.row:active{background:col
 .ev.eid .ev-card{border-color:var(--gold);background:linear-gradient(160deg,color-mix(in srgb,var(--gold) 16%,var(--surface2)),var(--surface))}
 .ev.eid .ev-day b,.ev.eid .ev-head b{color:var(--gold2)}
 .ev.now .ev-chip{background:linear-gradient(160deg,var(--gold2),var(--gold));color:var(--on-gold);border-color:transparent}
+/* الزخارف فوق البطاقات لا تلتقط اللمس أبداً (كانت تغطي زر «اختيار المدينة») */
+.prayer::before,.ev-hero::before,.card::before,.card::after{pointer-events:none}
