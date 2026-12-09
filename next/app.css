@@ -164,7 +164,7 @@ button.row{transition:background var(--t-fast)} button.row:active{background:col
 .sheet-open>.sheet{transform:none;transition:transform .5s var(--spring)}
 .sheet .grab{width:2.6rem;height:.25rem;border-radius:.25rem;background:var(--line);margin:0 auto .9rem}
 .sheet h3{margin-top:0;font-size:1.2rem}
-.sheet .stack{display:grid;gap:.6rem;margin-top:1rem}
+.stack{display:grid;gap:.6rem;margin-top:1rem}
 .toast{position:absolute;z-index:40;inset:auto 1.25rem calc(env(safe-area-inset-bottom) + 6.4rem);padding:.8rem 1.1rem;border-radius:1.1rem;background:var(--text);color:var(--bg);text-align:center;font-weight:500;opacity:0;transform:translateY(1rem);transition:opacity var(--t-med),transform .4s var(--spring);pointer-events:none}
 .toast.on{opacity:1;transform:none}
 
@@ -344,3 +344,27 @@ button.row{transition:background var(--t-fast)} button.row:active{background:col
 .st-week i{align-self:end;width:70%;max-width:1.1rem;border-radius:.4rem;background:var(--line)}.st-week i.some{background:var(--accent)}.st-week i.full{background:linear-gradient(var(--gold2),var(--gold))}
 .st-week em{font-style:normal;font-size:.78rem;color:var(--muted)}.st-week .today em{color:var(--gold2);font-weight:600}
 .lite .ts-pad.hit{animation:none}
+/* ---------- المرحلة F: المراجعة والامتحان ---------- */
+.rv{padding:1rem 1.1rem;margin-bottom:.8rem}
+.rv .quran,.ex-q .quran{font:400 1.45rem/2.1 Hafs,serif;text-align:right}
+.rv small{display:block;color:var(--muted);font-size:.85rem;margin:.3rem 0 .7rem}
+.rv .w.wrong{color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent);border-radius:.3rem}
+.rv-acts{display:flex;gap:.5rem;flex-wrap:wrap}.rv-acts .btn{min-height:2.75rem;padding:.4rem 1.1rem;font-size:.92rem}
+.ex-q{padding:1rem 1.1rem;margin-bottom:.9rem}.ex-q small{color:var(--gold2);font-weight:600;font-size:.95rem}
+.ex-opts{display:grid;gap:.6rem}
+.ex-o{display:block;width:100%;padding:.8rem 1.1rem;text-align:right;min-height:3.6rem;transition:transform var(--t-fast) var(--ease),border-color var(--t-med),opacity var(--t-med),background var(--t-med)}
+.ex-o .quran{font:400 1.3rem/2 Hafs,serif}.ex-o.plain{font-weight:500;font-size:1.08rem}
+.ex-o:active{transform:scale(.985)}
+.ex-o.right{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--surface))}
+.ex-o.wrong{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,var(--surface))}
+.ex-o.dim{opacity:.4}
+.ex-res{padding:1.4rem;text-align:center;display:grid;gap:.3rem}.ex-res b{font:600 2.4rem Readex;color:var(--gold2)}.ex-res small{color:var(--muted)}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.tag{vertical-align:middle;white-space:nowrap}
+/* ---------- شاشات صغيرة مع خط مكبَّر: لا تمرير أفقي ---------- */
+.screen{overflow-x:hidden}
+.grid{grid-template-columns:repeat(auto-fill,minmax(4.7rem,1fr))}.sec{min-width:0}
+.stack>*{min-width:0}.btn.wide{white-space:normal;max-width:100%;flex-wrap:wrap}
+.row{flex-wrap:wrap}.row .end{max-width:100%}
+.tasbih .m-row{grid-template-columns:1fr!important}.tasbih .seg{display:grid;width:100%}
+.top h2{min-width:0}

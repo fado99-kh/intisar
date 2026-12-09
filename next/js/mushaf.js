@@ -31,9 +31,10 @@ export async function openMushaf(host, mode, navFn, opts = {}) {
       <div class="m-row five" id="row-listen" hidden><span></span><button class="round" id="pl-prev" aria-label="الآية السابقة">${svg('prev')}</button><button class="m-big" id="pl-play" aria-label="تشغيل">${svg('play', 'id="pl-ic"')}</button><button class="round" id="pl-next" aria-label="الآية التالية">${svg('next')}</button><button class="round" id="pl-opts" aria-label="خيارات الاستماع">${svg('gear')}</button></div>
       <div class="m-row" id="row-hifz" hidden><button class="btn line" id="h-hide" aria-pressed="false"></button><button class="m-big mic" id="mic" aria-label="بدء التسميع">${svg('mic')}</button><button class="btn line" id="h-left"></button></div>
     </footer><input type="file" id="m-file" accept="audio/*" hidden></div>`;
-  pageEl = $('page'); M.mode = mode; M.session = null; M.cursor = null; M.focus = null;
+  pageEl = $('page'); M.mode = mode; M.exam = opts.exam || null; M.session = null; M.cursor = null; M.focus = null;
   Q = await quran(); tracker ||= new Tracker(Q); await store.load(Q.W);
   try { await document.fonts.load('40px Hafs', 'بسم'); } catch { /* */ }
+  if (M.exam) { M.exam.prevHide = S().hide; S().hide = true; }        // امتحان التسميع: الآيات مخفية لهذه الزيارة فقط
   if (!M.open || !$('mushaf')) return;
   player ||= new Player({ Q, page: () => M.page, goto: p => goto(p), paint: () => paint(),
     ui: (playing, busy) => { const b = $('pl-play'); if (!b) return; b.classList.toggle('on', playing); b.classList.toggle('busy', busy); b.setAttribute('aria-label', playing ? 'إيقاف مؤقت' : 'تشغيل'); $('pl-ic').firstChild.setAttribute('d', IC[playing ? 'pause' : 'play']); },
@@ -48,6 +49,7 @@ export async function closeMushaf() {
   if (!M.open) return; M.open = false;
   if (M.session?.search) stopSearch();
   else if (M.session) { await pauseListening(); const sum = tracker.summary(); if (sum.recited) store.addSession(sum, M.session.hidden, Q); M.session = null; }
+  if (M.exam) { store.data.settings.hide = M.exam.prevHide; M.exam = null; store.save(); }
   player?.close(); mic.stop(); await store.flush(); pageEl = null;
 }
 function wire() {
@@ -239,7 +241,7 @@ function pauseListening() {
 async function endSession() {
   const s = M.session; if (!s) return; await pauseListening();
   const sum = tracker.summary();
-  if (sum.recited) { store.addSession(sum, s.hidden, Q); showSummary(sum, false); }
+  if (sum.recited) { store.addSession(sum, s.hidden, Q); showSummary(sum, false); if (M.exam) { try { await M.exam.onDone?.(sum); } catch { /* */ } } }
   M.session = null; M.cursor = null; tracker.reset(Q.firstWordOfPage(M.page)); idleStatus(); paint(); updateDock();
 }
 const ayahHTML = (vi, marks = {}) => { let h = ''; for (let g = Q.verseWord[vi]; g < Q.verseWord[vi + 1]; g++) h += `<span class="w ${marks[g] || ''}">${Q.text[Q.wordFlat[g]]}</span> `; return h + `<span class="e">${ar(Q.verses[vi][1])}</span>`; };
@@ -265,7 +267,7 @@ const statsHTML = r => `<div class="stats four"><div class="stat s-ok"><b>${ar(r
 function showSummary(sum, live) {
   const errors = sum.wrong + sum.missed + sum.extra;
   const verdict = !sum.recited ? 'لم أسمع تلاوة بعد' : errors + sum.hint === 0 ? `ما شاء الله، ${nWords(sum.recited)} دون خطأ` : `سُمّعت ${nWords(sum.recited)}. هذه مواضع تستحق المراجعة`;
-  sheet(`<h3>${live ? 'الأخطاء حتى الآن' : 'نتيجة التسميع'}</h3><p class="muted">${sum.recited ? rangeLabel(sum.lo, sum.hi) : ''}</p><p class="verdict">${verdict}</p>${statsHTML(sum)}
+  sheet(`<h3>${live ? 'الأخطاء حتى الآن' : 'نتيجة التسميع'}${M.exam && !live ? ' <span class="tag">تقييم تجريبي</span>' : ''}</h3><p class="muted">${sum.recited ? rangeLabel(sum.lo, sum.hi) : ''}</p><p class="verdict">${verdict}</p>${statsHTML(sum)}
     <div style="margin-top:.8rem">${mistakesHTML(sum.mistakes, sum.extras, sum.skipped)}</div>
     <div class="stack">${live ? '' : '<button class="btn line wide" id="sum-again">إعادة المقطع</button>'}<button class="btn gold wide" id="sum-ok">${live ? 'متابعة' : 'تمّ'}</button></div>`, (body, close) => {
     body.querySelector('#sum-ok').onclick = () => close();

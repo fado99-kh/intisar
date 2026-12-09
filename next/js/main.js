@@ -1,5 +1,5 @@
 // الإقلاع والتنقل.
-import { $, root, vt, raf2, esc } from './ui.js';
+import { $, root, vt, raf2, esc, app } from './ui.js';
 import { profiles } from './profile.js';
 import { applyLook } from './theme.js';
 import { createProfile, pickProfile, unlock } from './onboard.js';
@@ -11,7 +11,9 @@ import { openMushaf, closeMushaf, M } from './mushaf.js';
 import { renderPrayer, renderQibla, prayerWatch } from './prayer-view.js';
 import { renderAdhkar, renderTasbih } from './adhkar.js';
 import { renderStats } from './stats.js';
-const VIEWS = { prayer: renderPrayer, qibla: renderQibla, adhkar: renderAdhkar, tasbih: renderTasbih, stats: renderStats };
+import { renderReview } from './review.js';
+import { renderExam } from './exam.js';
+const VIEWS = { prayer: renderPrayer, qibla: renderQibla, adhkar: renderAdhkar, tasbih: renderTasbih, stats: renderStats, review: renderReview, exam: renderExam };
 let cleanup = null;
 
 root.style.setProperty('--stars', `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><path fill="none" stroke="#000" d="M14 14h28v28H14zM28 8.2 47.8 28 28 47.8 8.2 28z"/></svg>')}")`);
@@ -48,8 +50,17 @@ async function boot() {
   else if (!profiles.me) await pickProfile();
   else if (profiles.settings.lockOnOpen) await unlock(profiles.me, false);
   applyLook(); platform.persist();
-  nav('home', { first: true });
+  nav('home', { first: true }); trap();
+  setTimeout(() => { for (const u of ['data/adhkar.json', '../fonts/UthmanicHafs1Ver18.woff2']) fetch(u).catch(() => { }); }, 5000);      // ليعمل كل شيء لاحقاً بلا إنترنت
 }
+// زر الرجوع في أندرويد: يغلق اللوحة المفتوحة، ثم يرجع من القسم إلى الرئيسية، ومن الرئيسية يخرج من التطبيق.
+let trapped = false; const trap = () => { history.pushState({ app: 1 }, ''); trapped = true; };
+addEventListener('popstate', () => {
+  if (!trapped || !profiles.me) return; trapped = false;
+  if (app().classList.contains('sheet-open')) { $('scrim').click(); return trap(); }
+  if (current === 'home') return;                                  // خروج طبيعي
+  const b = $('v-back') || $('m-back'); if (b) b.click(); else nav('home'); trap();
+});
 prayerWatch(() => !!M.session?.live);
 window.__next = { profiles, nav, db, get view() { return current; } };
 const q = new URLSearchParams(location.search);
