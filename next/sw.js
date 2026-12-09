@@ -1,5 +1,6 @@
-// عامل خدمة المعاينة: نطاقه /next/ فقط، ومخزنه مستقل عن النسخة المستقرة ولا يمسّ مخازنها.
-const CACHE = 'intisar-next-v1';
+// عامل خدمة المعاينة: نطاقه /next/ ومخزنه مستقل، ولا يمسّ مخازن النسخة المستقرة.
+// يحفظ أيضاً ما تطلبه المعاينة من ملفات النسخة المستقرة (بيانات المصحف والخط) لتعمل بلا إنترنت.
+const CACHE = 'intisar-next-v2';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('intisar-next-') && k !== CACHE) await caches.delete(k);
@@ -7,8 +8,8 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 })()));
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith(new URL('./', location).pathname)) return;
-  const heavy = /\/(fonts|icons)\//.test(url.pathname);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  const heavy = /\/(fonts|icons|vendor|models)\//.test(url.pathname);
   e.respondWith((async () => {
     const cache = await caches.open(CACHE), hit = await cache.match(e.request, { ignoreSearch: true });
     if (hit && heavy) return hit;

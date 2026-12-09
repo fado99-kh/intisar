@@ -1,0 +1,35 @@
+// أدوات الواجهة المشتركة: عناصر، أرقام عربية، انتقالات، لوحة سفلية، إشعار، لوحة أرقام.
+export const $ = i => document.getElementById(i), root = document.documentElement, app = () => $('app');
+export const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+export const vt = fn => document.startViewTransition && !root.classList.contains('calm') ? document.startViewTransition(fn) : (fn(), null);
+export const raf2 = fn => requestAnimationFrame(() => requestAnimationFrame(fn));
+/** دخول متتابع لأبناء العنصر، مرة واحدة */
+export const stagger = el => { el.classList.add('stagger'); [...el.children].forEach((c, i) => c.style.setProperty('--i', i)); raf2(() => { el.classList.add('go'); setTimeout(() => el.classList.remove('stagger', 'go'), 500 + el.children.length * 55); }); };
+export const MARK = '<svg class="mark" viewBox="-60 -60 120 120" aria-hidden="true"><path class="s1" pathLength="1" d="M-38-38h76v76h-76z"/><path class="s2" pathLength="1" d="M0-53.7 53.7 0 0 53.7-53.7 0z"/><circle class="s3" pathLength="1" r="24"/><circle class="core" r="6"/></svg>';
+
+let toastT;
+export const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2800); };
+
+/** لوحة سفلية. تعيد وعداً يُحل عند الإغلاق بالقيمة الممرَّرة لـclose. */
+let sheetDone;
+export const sheet = (html, wire) => new Promise(res => {
+  sheetDone?.(); const s = $('sheet'); s.innerHTML = '<div class="grab"></div>' + html; s.scrollTop = 0;
+  const close = v => { if (sheetDone !== done) return; sheetDone = null; app().classList.remove('sheet-open'); res(v); }, done = () => close();
+  sheetDone = done; $('scrim').onclick = done; wire?.(s, close); raf2(() => app().classList.add('sheet-open'));
+});
+export const confirmSheet = (title, text, yes, danger) => sheet(`<h3>${title}</h3><p class="muted">${text}</p><div class="stack"><button class="btn ${danger ? 'danger' : 'gold'} wide" data-y>${yes}</button><button class="btn line wide" data-n>إلغاء</button></div>`,
+  (s, close) => { s.querySelector('[data-y]').onclick = () => close(true); s.querySelector('[data-n]').onclick = () => close(false); });
+export const promptSheet = (title, text, { value = '', type = 'text', ok = 'حفظ', optional = false } = {}) => sheet(`<h3>${title}</h3><p class="muted">${text}</p><div class="stack"><input class="field" type="${type}" value="${esc(value)}" maxlength="40" autocomplete="off"><button class="btn gold wide" data-y>${ok}</button><button class="btn line wide" data-n>إلغاء</button></div>`,
+  (s, close) => { const f = s.querySelector('input'); s.querySelector('[data-y]').onclick = () => { if (f.value.trim() || optional) close(f.value.trim()); else f.focus(); }; s.querySelector('[data-n]').onclick = () => close(null); f.onkeydown = e => { if (e.key === 'Enter') s.querySelector('[data-y]').click(); }; });
+
+/** لوحة أرقام بستة خانات داخل عنصر. check(pin) ← true يقبل. تعيد وعداً بالرمز المقبول. */
+export const pinPad = (host, check) => new Promise(res => {
+  let pin = '', busy = false; host.innerHTML = '<div class="dots"></div><div class="pad"></div>';
+  const dots = host.firstChild, pad = host.lastChild, draw = () => { dots.innerHTML = Array.from({ length: 6 }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join(''); };
+  pad.innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map(k => k ? `<button data-k="${k}" class="${k === '⌫' ? 'ghost' : ''}" aria-label="${k === '⌫' ? 'مسح' : k}">${k === '⌫' ? '⌫' : ar(k)}</button>` : '<span></span>').join('');
+  pad.onclick = async e => { const k = e.target.closest('button')?.dataset.k; if (!k || busy) return; if (k === '⌫') pin = pin.slice(0, -1); else if (pin.length < 6) pin += k; draw();
+    if (pin.length === 6) { busy = true; if (await check(pin)) res(pin); else { dots.classList.add('bad'); setTimeout(() => { dots.classList.remove('bad'); pin = ''; busy = false; draw(); }, 340); } } };
+  draw();
+});
