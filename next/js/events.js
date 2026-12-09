@@ -1,5 +1,5 @@
 // المناسبات الإسلامية: خط زمني للسنة القادمة. التواريخ محسوبة على الجهاز من تقويم أم القرى (مع تعديل التاريخ الهجري من الإعدادات).
-import { $, ar, esc, stagger } from './ui.js';
+import { $, ar, esc, stagger, gdate } from './ui.js';
 import { profiles } from './profile.js';
 import { hijri } from './home.js';
 import { topBar } from './prayer-view.js';
@@ -35,7 +35,7 @@ export function upcoming(adj = 0, from = new Date(), span = 370) {
 export const leftText = n => n === 0 ? 'اليوم' : n === 1 ? 'غداً' : n === 2 ? 'بعد يومين' : n < 11 ? `بعد ${ar(n)} أيام` : `بعد ${ar(n)} يوماً`;
 export function renderEvents(host, nav) {
   const adj = profiles.settings.hijriAdj || 0, E = upcoming(adj), next = E[0], eid = E.find(e => e.eid);
-  const G = (d, o) => new Intl.DateTimeFormat('ar-u-nu-arab', o).format(d);
+  const G = gdate;
   let month = '', body = '';
   for (const e of E) { const mk = G(e.date, { month: 'long', year: 'numeric' }); if (mk !== month) { month = mk; body += `<h3 class="ev-month">${mk}</h3>`; }
     body += `<div class="ev${e.eid ? ' eid' : ''}${e.left === 0 ? ' now' : ''}"><div class="ev-day"><b>${G(e.date, { day: 'numeric' })}</b><small>${G(e.date, { weekday: 'long' })}</small></div>

@@ -22,6 +22,7 @@ export function renderSettings(host, nav, redraw) {
     <div class="card group"><div class="row">الوضع<span class="end">${seg('s-mode', [['system', 'النظام'], ['dark', 'داكن'], ['light', 'فاتح']], s.mode)}</span></div><div class="swatches" id="s-sw">${swatches()}</div></div>
     <h3>العرض وسهولة الاستخدام</h3>
     <div class="card group"><div class="row">حجم الخط<span class="end">${seg('s-scale', [['1', 'عادي'], ['1.12', 'كبير'], ['1.25', 'أكبر']], String(s.scale))}</span></div>
+      <div class="row"><div>أرقام وأشهر إنجليزية<small>123 و December في كل التطبيق. أرقام الآيات في المصحف تبقى عربية</small></div><span class="end">${sw('s-digits', s.digits === 'latn')}</span></div>
       <div class="row"><div>تقليل الحركة<small>يُبقي التلاشي ويلغي الحركات</small></div><span class="end">${sw('s-calm', s.calm)}</span></div>
       <div class="row"><div>الوضع الخفيف<small>للأجهزة الأقدم: بلا ضبابية ولا توهج</small></div><span class="end">${sw('s-lite', document.documentElement.classList.contains('lite'))}</span></div></div>
     <h3>التاريخ والموقع</h3>
@@ -48,6 +49,7 @@ export function renderSettings(host, nav, redraw) {
   $('s-pin').onclick = async () => { if (!(await unlock(me, true))) return document.getElementById('flow')?.remove(); const pin = await askNewPin(); if (pin) { await profiles.setPin(pin); toast('تم تغيير الرمز'); } };
   wireSeg('s-mode', async (v, e) => { await profiles.saveSettings({ mode: v }); applyLook({ x: e.clientX, y: e.clientY }); $('s-sw').innerHTML = swatches(); });
   wireSwatches($('s-sw'), () => { const m = profiles.settings.mode, el = $('s-mode'); [...el.querySelectorAll('button')].forEach((x, i) => { const on = x.dataset.v === m; x.setAttribute('aria-pressed', on); if (on) el.style.setProperty('--k', i); }); });
+  wireSw('s-digits', async v => { await profiles.saveSettings({ digits: v ? 'latn' : 'arab' }); applyLook(); redraw(); });
   wireSeg('s-scale', async v => { await profiles.saveSettings({ scale: +v }); applyLook(); });
   wireSw('s-calm', async v => { await profiles.saveSettings({ calm: v }); applyLook(); });
   wireSw('s-lite', async v => { await profiles.saveSettings({ lite: v }); applyLook(); });

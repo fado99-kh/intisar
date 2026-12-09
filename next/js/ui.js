@@ -1,6 +1,23 @@
 // أدوات الواجهة المشتركة: عناصر، أرقام عربية، انتقالات، لوحة سفلية، إشعار، لوحة أرقام.
 export const $ = i => document.getElementById(i), root = document.documentElement, app = () => $('app');
-export const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+// الأرقام: عربية (١٢٣) أو إنجليزية (123) حسب إعداد المستخدم. الأشهر الميلادية بالإنجليزية مع الأرقام الإنجليزية.
+export const NUM = { latn: false };
+const AR_D = /[٠-٩٪]/g, toLatn = s => s.replace(AR_D, c => c === '٪' ? '%' : String(c.charCodeAt(0) - 0x660));
+/** أرقام الآيات داخل نص القرآن: عربية دائماً مهما كان الإعداد */
+export const arQ = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+const QURAN = '.page, .quran, .ayah, .e, .ad-text';
+export const ar = n => NUM.latn ? toLatn(String(n)) : String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+/** تاريخ ميلادي منسّق: بالعربية كاملاً، أو بأرقام وأشهر إنجليزية مع إبقاء أيام الأسبوع بالعربية. */
+export const gdate = (d, o) => { if (!NUM.latn) return new Intl.DateTimeFormat('ar-u-nu-arab', o).format(d);
+  const en = o.month ? new Intl.DateTimeFormat('en-US', { month: o.month, timeZone: o.timeZone }).format(d) : '';
+  return '⁨' + new Intl.DateTimeFormat('ar-u-nu-latn', o).formatToParts(d).map(p => p.type === 'month' && o.month !== 'numeric' && o.month !== '2-digit' ? en : p.value).join('') + '⁩'; };      // عزل الاتجاه كي لا يختلط ترتيب العربي والإنجليزي
+export const nu = () => NUM.latn ? 'latn' : 'arab';
+// يحوّل أي رقم عربي مكتوب مباشرة في القوالب إلى إنجليزي ما دام الإعداد مفعّلاً
+const fixNode = n => { if (n.nodeType === 3) { if (n.parentElement?.closest(QURAN)) return; if (AR_D.test(n.data)) { AR_D.lastIndex = 0; n.data = toLatn(n.data); } AR_D.lastIndex = 0; return; }
+  if (n.nodeType !== 1 || n.closest?.(QURAN)) return; for (const a of ['aria-label', 'placeholder', 'title']) { const v = n.getAttribute?.(a); if (v && /[٠-٩]/.test(v)) n.setAttribute(a, toLatn(v)); }
+  const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) if (/[٠-٩٪]/.test(t.data) && !t.parentElement?.closest(QURAN)) t.data = toLatn(t.data); };
+const mo = new MutationObserver(list => { if (!NUM.latn) return; for (const m of list) { if (m.type === 'characterData') fixNode(m.target); else m.addedNodes.forEach(fixNode); } });
+export function setDigits(latn) { NUM.latn = !!latn; document.documentElement.dataset.digits = latn ? 'latn' : 'arab'; mo.disconnect(); if (latn) { fixNode(document.body); mo.observe(document.body, { childList: true, subtree: true, characterData: true }); } }
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 export const vt = fn => document.startViewTransition && !root.classList.contains('calm') ? document.startViewTransition(fn) : (fn(), null);

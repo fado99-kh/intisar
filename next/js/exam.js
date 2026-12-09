@@ -1,6 +1,6 @@
 // وضع الامتحان. كل نص قرآني يُؤخذ من بيانات المصحف كما هو؛ الأسئلة تركيب آلي (آية ← خياراتها) بلا توليد.
 // نوعان: أسئلة اختيار تُصحَّح بيقين، وتسميع صوتي يقيّمه محرك التسميع ويُعرض موسوماً «تجريبي».
-import { $, ar, esc, sheet, toast, stagger } from './ui.js';
+import { gdate, $, ar, esc, sheet, toast, stagger } from './ui.js';
 import { profiles } from './profile.js';
 import { quran } from './quran-data.js';
 import { store } from './store.js';
@@ -58,7 +58,7 @@ export async function renderExam(host, nav, opts = {}) {
         <button class="btn line wide" id="ex-voice">امتحان بالتسميع الصوتي <span class="tag">تجريبي</span></button></div>
       <p class="muted" style="font-size:.85rem;margin:.7rem .3rem 0">أسئلة الاختيار تُصحَّح بيقين. التسميع الصوتي يقيّمه محرك التعرّف على الصوت وقد يخطئ في كلمة، فنتيجته تقريبية وموسومة «تجريبي».</p>
       <h3>امتحاناتي السابقة</h3>
-      ${exams.length ? `<div class="card group">${exams.map(e => `<div class="row"><div>${esc(e.scope)}${e.kind === 'voice' ? ' <span class="tag">تجريبي</span>' : ''}<small>${new Intl.DateTimeFormat('ar-u-nu-arab', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }).format(new Date(e.t))}</small></div><span class="end"><b>${e.kind === 'voice' ? ar(e.pct) + '٪' : ar(e.ok) + ' من ' + ar(e.n)}</b></span></div>`).join('')}</div>` : '<p class="soon">لم تُجرِ امتحاناً بعد</p>'}`;
+      ${exams.length ? `<div class="card group">${exams.map(e => `<div class="row"><div>${esc(e.scope)}${e.kind === 'voice' ? ' <span class="tag">تجريبي</span>' : ''}<small>${gdate(new Date(e.t), { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}</small></div><span class="end"><b>${e.kind === 'voice' ? ar(e.pct) + '٪' : ar(e.ok) + ' من ' + ar(e.n)}</b></span></div>`).join('')}</div>` : '<p class="soon">لم تُجرِ امتحاناً بعد</p>'}`;
     $('v-back').onclick = () => nav('home');
     const keep = () => profiles.saveSettings({ exam: { ...state } });
     $('ex-scope').onclick = e => { const b = e.target.closest('[data-s]'); if (b && b.dataset.s !== state.scope) { state.scope = b.dataset.s; keep(); home(); } };

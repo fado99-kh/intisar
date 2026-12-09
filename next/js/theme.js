@@ -1,5 +1,5 @@
 // المظهر: وضع (النظام/داكن/فاتح) + ثيم داكن مختار. الفاتح = العاجي.
-import { root, vt } from './ui.js';
+import { root, vt, setDigits, NUM } from './ui.js';
 import { profiles } from './profile.js';
 export const THEMES = [['emerald', 'زمرّد ملكي', '#06140F', '#2FA57A', '#D8B76C'], ['midnight', 'ذهب الليل', '#08080A', '#1F1F26', '#E2BE70'], ['navy', 'كحلي ملكي', '#060E20', '#5B8DEF', '#DDBB74'], ['amethyst', 'بنفسجي', '#120C1F', '#9A78E0', '#DDBB78'], ['ivory', 'عاجي', '#F3EAD6', '#1F6B50', '#A8822F']];
 const mq = matchMedia('(prefers-color-scheme: dark)');
@@ -8,6 +8,7 @@ const weak = navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 4;
 /** يطبّق كل إعدادات العرض. at = موضع اللمسة لكشف دائري. */
 export function applyLook(at) {
   const s = profiles.settings, name = effective(s);
+  if (NUM.latn !== (s.digits === 'latn')) setDigits(s.digits === 'latn');
   root.style.setProperty('--scale', s.scale); root.classList.toggle('calm', !!s.calm); root.classList.toggle('lite', s.lite ?? weak);
   if (root.dataset.theme === name) return;
   const set = () => { root.dataset.theme = name; document.querySelector('meta[name=theme-color]').content = THEMES.find(t => t[0] === name)[2]; };

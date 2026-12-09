@@ -1,4 +1,5 @@
 // أوقات الصلاة: حساب محلي كامل (adhan-js، MIT). لا شبكة.
+import { nu } from './ui.js';
 import { Coordinates, CalculationMethod, PrayerTimes, HighLatitudeRule, Madhab, Qibla } from '../vendor/adhan.js';
 // [المدينة، العرض، الطول، المنطقة الزمنية، طريقة الحساب، الدولة، المقاطعة]. «استعمال موقعي» يغطي أي مكان آخر.
 export const CITIES = [
@@ -93,7 +94,7 @@ export function nextPrayer(place, now = new Date()) {
   if (i >= 0) return { i, at: T[i], today: T };
   const tm = new Date(now); tm.setDate(tm.getDate() + 1); return { i: 0, at: timesFor(place, tm)[0], today: T };
 }
-export const clock = (d, tz) => new Intl.DateTimeFormat('ar-u-nu-arab', { hour: 'numeric', minute: '2-digit', hour12: false, timeZone: tz || undefined }).format(d);
+export const clock = (d, tz) => new Intl.DateTimeFormat('ar-u-nu-' + nu(), { hour: 'numeric', minute: '2-digit', hour12: false, timeZone: tz || undefined }).format(d);
 export const METHODS = [['MuslimWorldLeague', 'رابطة العالم الإسلامي'], ['UmmAlQura', 'أم القرى (مكة المكرمة)'], ['Egyptian', 'الهيئة المصرية العامة للمساحة'], ['Karachi', 'جامعة العلوم الإسلامية بكراتشي'], ['NorthAmerica', 'الجمعية الإسلامية لأمريكا الشمالية (ISNA)'], ['MoonsightingCommittee', 'لجنة رؤية الهلال'],
   ['Dubai', 'دبي'], ['Kuwait', 'الكويت'], ['Qatar', 'قطر'], ['Turkey', 'تركيا (رئاسة الشؤون الدينية)'], ['Tehran', 'طهران'], ['Singapore', 'سنغافورة']];
 export const HIGH = [['auto', 'تلقائي حسب الموقع'], ['middle', 'منتصف الليل'], ['seventh', 'سُبع الليل'], ['angle', 'زاوية الشفق']];

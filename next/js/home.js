@@ -1,5 +1,5 @@
 // الصفحة الرئيسية: كل ما فيها بيانات حقيقية من ملف المستخدم وساعة الجهاز. ما لا بيانات له يظهر كحالة فارغة.
-import { $, ar, esc, h, stagger, sheet, toast, raf2 } from './ui.js';
+import { nu, gdate, $, ar, esc, h, stagger, sheet, toast, raf2 } from './ui.js';
 import { profiles } from './profile.js';
 import { quran } from './quran-data.js';
 import { CITIES, NAMES, nextPrayer, clock, guessMethod } from './prayer.js';
@@ -8,7 +8,7 @@ import { platform } from './platform.js';
 export const SECTIONS = [['read', 'قراءة القرآن', 1, 'المصحف كاملاً، ٦٠٤ صفحات بالرسم العثماني'], ['listen', 'الاستماع', 2, '١٣ قارئاً مع إبراز الكلمة أثناء التلاوة'], ['hifz', 'الحفظ', 3, 'سمّع من حفظك والتطبيق يتابع كلماتك'], ['exam', 'الامتحان', 4, 'اختبر حفظك بأسئلة ومساعدات محدودة'],
   ['prayer', 'أوقات الصلاة', 5, 'حساب محلي بلا إنترنت'], ['qibla', 'القبلة', 6, 'بوصلة تتحرك مع هاتفك'], ['adhkar', 'الأذكار', 7, 'أذكار وأدعية بمصادرها'], ['tasbih', 'السبحة', 8, 'عدّاد تسبيح بلمسة واحدة']];
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-export const hijri = (d = new Date(), adj = 0) => new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-arab', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(d.getTime() + adj * 864e5));
+export const hijri = (d = new Date(), adj = 0) => '⁨' + new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-' + nu(), { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(d.getTime() + adj * 864e5)) + '⁩';
 const greet = hr => hr < 4 ? 'طاب مساؤك' : hr < 12 ? 'صباح الخير' : hr < 17 ? 'طاب يومك' : 'مساء الخير';
 let timer;
 
@@ -17,7 +17,7 @@ export async function renderHome(host, nav, first) {
   const s = profiles.settings, now = new Date(), prog = (await profiles.get('progress')) || {};
   const todayAyahs = (prog.sessions || []).reduce((n, x) => n + (dayKey(new Date(x.t)) === dayKey() ? x.ayahs || 0 : 0), 0), page = Math.max(1, Math.min(604, prog.last?.page || 1));
   host.innerHTML = `
-    <header class="hello"><div><small>${hijri(now, s.hijriAdj)} · ${new Intl.DateTimeFormat('ar-u-nu-arab', { weekday: 'long', day: 'numeric', month: 'long' }).format(now)}</small><h2>${greet(now.getHours())}، <b>${esc(profiles.me.name)}</b></h2></div>
+    <header class="hello"><div><small>${hijri(now, s.hijriAdj)} · ${gdate(now, { weekday: 'long', day: 'numeric', month: 'long' })}</small><h2>${greet(now.getHours())}، <b>${esc(profiles.me.name)}</b></h2></div>
       <button class="avatar press" id="h-me" aria-label="الملف الشخصي والإعدادات">${esc([...profiles.me.name][0] || '؟')}</button></header>
     <div id="h-prayer"></div>
     <div class="duo">

@@ -1,5 +1,5 @@
 // قسما أوقات الصلاة والقبلة. الحساب كله على الجهاز.
-import { $, ar, esc, sheet, toast, stagger } from './ui.js';
+import { gdate, $, ar, esc, sheet, toast, stagger } from './ui.js';
 import { profiles } from './profile.js';
 import { NAMES, METHODS, HIGH, timesFor, nextPrayer, clock, qiblaBearing } from './prayer.js';
 import { placeSheet, hijri } from './home.js';
@@ -21,7 +21,7 @@ export function renderPrayer(host, nav) {
     host.innerHTML = topBar('أوقات الصلاة') + `
       <div class="card prayer pr-now"><div class="row"><div><small>الصلاة القادمة · ${esc(place.name)}</small><div class="name">${NAMES[nx.i]}</div></div><div style="text-align:left"><small>بعد</small><div class="count" id="pr-count"></div></div></div></div>
       <span class="seg wide" id="pr-day" style="--n:2;--k:${day};margin:.9rem 0"><i></i><button data-d="0" aria-pressed="${!day}">اليوم</button><button data-d="1" aria-pressed="${!!day}">غداً</button></span>
-      <p class="muted" style="text-align:center;font-size:.9rem;margin-bottom:.5rem">${hijri(date, profiles.settings.hijriAdj)} · ${new Intl.DateTimeFormat('ar-u-nu-arab', { weekday: 'long', day: 'numeric', month: 'long' }).format(date)}</p>
+      <p class="muted" style="text-align:center;font-size:.9rem;margin-bottom:.5rem">${hijri(date, profiles.settings.hijriAdj)} · ${gdate(date, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
       <div class="card group" id="pr-list">${T.map((t, i) => `<div class="row pr-t${!day && i === nx.i && nx.at === t ? ' next' : ''}${i === cur ? ' cur' : ''}${!day && t < now && i !== cur ? ' past' : ''}"><span>${NAMES[i]}${i === 1 ? '<small>ليس وقت صلاة</small>' : ''}</span><span class="end"><b>${clock(t, place.tz)}</b></span></div>`).join('')}</div>
       <h3>إعدادات الحساب</h3>
       <div class="card group"><button class="row" id="pr-place"><div>المدينة<small>${esc(place.name)}</small></div></button>

@@ -1,5 +1,5 @@
 // شاشة المصحف: قراءة، استماع، حفظ (تسميع). محرك التعرّف والمتابعة (tracker / asr-worker / stream-decoder / align) يُستعمل من النسخة الحالية كما هو دون أي تعديل.
-import { $, ar, esc, sheet, toast } from './ui.js';
+import { arQ, $, ar, esc, sheet, toast } from './ui.js';
 import { quran } from './quran-data.js';
 import { store } from './store.js';
 import { Player, nAyat, nWords, nTimes } from './player.js';
@@ -105,7 +105,7 @@ function renderPage(dir) {
     if (l[0] === 's') { h += `<div class="line head">سورة ${Q.suras[l[1] - 1].name}</div>`; return; }
     if (l[0] === 'b') { h += `<div class="line basmala">${BASMALA()}</div>`; return; }
     h += `<div class="line${!flow && (p <= 2 || w[i] < median * 0.84) ? ' center' : ''}">`;
-    for (let f = l[0]; f <= l[1]; f++) { const g = Q.flatWord[f]; h += g >= 0 ? `<span class="w" data-g="${g}">${Q.text[f]}</span>` : `<span class="e" data-v="${Q.flatVerse[f]}">${ar(Q.verses[Q.flatVerse[f]][1])}</span>`; if (flow) h += ' '; }
+    for (let f = l[0]; f <= l[1]; f++) { const g = Q.flatWord[f]; h += g >= 0 ? `<span class="w" data-g="${g}">${Q.text[f]}</span>` : `<span class="e" data-v="${Q.flatVerse[f]}">${arQ(Q.verses[Q.flatVerse[f]][1])}</span>`; if (flow) h += ' '; }
     h += '</div>';
   });
   pageEl.innerHTML = h; pageEl.classList.toggle('flow', flow); pageEl.classList.toggle('few', !flow && lines.length < 12); pageEl.style.setProperty('--qsize', S().size + 'px');
@@ -244,7 +244,7 @@ async function endSession() {
   if (sum.recited) { store.addSession(sum, s.hidden, Q); showSummary(sum, false); if (M.exam) { try { await M.exam.onDone?.(sum); } catch { /* */ } } }
   M.session = null; M.cursor = null; tracker.reset(Q.firstWordOfPage(M.page)); idleStatus(); paint(); updateDock();
 }
-const ayahHTML = (vi, marks = {}) => { let h = ''; for (let g = Q.verseWord[vi]; g < Q.verseWord[vi + 1]; g++) h += `<span class="w ${marks[g] || ''}">${Q.text[Q.wordFlat[g]]}</span> `; return h + `<span class="e">${ar(Q.verses[vi][1])}</span>`; };
+const ayahHTML = (vi, marks = {}) => { let h = ''; for (let g = Q.verseWord[vi]; g < Q.verseWord[vi + 1]; g++) h += `<span class="w ${marks[g] || ''}">${Q.text[Q.wordFlat[g]]}</span> `; return h + `<span class="e">${arQ(Q.verses[vi][1])}</span>`; };
 const verseLabel = vi => `سورة ${Q.suras[Q.verses[vi][0] - 1].name}، الآية ${ar(Q.verses[vi][1])}`;
 function rangeLabel(lo, hi) { const a = Q.verseOfWord(lo), b = Q.verseOfWord(hi), sa = Q.suras[a.s - 1].name; return a.s === b.s ? `سورة ${sa} (${a.a === b.a ? ar(a.a) : ar(a.a) + '–' + ar(b.a)})` : `من ${sa} ${ar(a.a)} إلى ${Q.suras[b.s - 1].name} ${ar(b.a)}`; }
 /** قائمة أخطاء مجمّعة حسب الآية */

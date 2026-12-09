@@ -1,5 +1,5 @@
 // الإحصائيات: كلها من سجل المستخدم الفعلي (جلسات التسميع، الأخطاء، ما سُمّع من الحفظ، السبحة).
-import { $, ar, esc, stagger } from './ui.js';
+import { gdate, $, ar, esc, stagger } from './ui.js';
 import { profiles } from './profile.js';
 import { quran } from './quran-data.js';
 import { store, dayKey } from './store.js';
@@ -29,7 +29,7 @@ export async function renderStats(host, nav) {
       ${hifz.slice(0, 8).map(h => { const pct = Math.round(100 * h.ok / h.total); return `<div class="row"><div style="flex:1">سورة ${Q.suras[h.s - 1].name}<span class="track"><i class="${h.bad ? 'weak' : ''}" style="width:${Math.max(3, pct)}%"></i></span><small>${ar(pct)}٪ متقَن</small></div></div>`; }).join('')}</div>
     ${hifz.length ? '' : '<p class="soon" style="font-size:.88rem">أخفِ الآيات في قسم الحفظ وسمّع، وستظهر هنا نسبة كل سورة.</p>'}
     <h3>أخرى</h3>
-    <div class="card group"><div class="row">مجموع التسبيح<span class="end"><b>${ar(tas.total || 0)}</b></span></div><div class="row"><div>آخر نسخة احتياطية<small>${lb ? new Intl.DateTimeFormat('ar-u-nu-arab', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(lb)) : 'لم تُحفظ نسخة بعد'}</small></div></div></div>`;
+    <div class="card group"><div class="row">مجموع التسبيح<span class="end"><b>${ar(tas.total || 0)}</b></span></div><div class="row"><div>آخر نسخة احتياطية<small>${lb ? gdate(new Date(lb), { day: 'numeric', month: 'long', year: 'numeric' }) : 'لم تُحفظ نسخة بعد'}</small></div></div></div>`;
   $('v-back').onclick = () => nav('home');
   $('st-goal').onclick = async e => { const b = e.target.closest('[data-n]'); if (b) { await profiles.saveSettings({ goal: +b.dataset.n }); nav('stats', { quiet: true }); } };
   stagger(host);
