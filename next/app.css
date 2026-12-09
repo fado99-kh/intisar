@@ -390,3 +390,4 @@ button.row{transition:background var(--t-fast)} button.row:active{background:col
 .ev.now .ev-chip{background:linear-gradient(160deg,var(--gold2),var(--gold));color:var(--on-gold);border-color:transparent}
 /* الزخارف فوق البطاقات لا تلتقط اللمس أبداً (كانت تغطي زر «اختيار المدينة») */
 .prayer::before,.ev-hero::before,.card::before,.card::after{pointer-events:none}
+.pl-country{font-size:.95rem;color:var(--gold2);margin:1rem .3rem .4rem}.pl-country:first-child{margin-top:.2rem}

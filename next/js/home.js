@@ -65,8 +65,11 @@ function prayerCard(host, redraw, nav) {
 }
 
 /** اختيار المدينة: قائمة مدمجة أو موقع الجهاز بإذنه. يحفظ في إعدادات الملف. */
-export const placeSheet = () => sheet(`<h3>مدينتك</h3><p class="muted">تُحفظ على جهازك فقط وتُستعمل لحساب الأوقات.</p><div class="stack"><button class="btn gold wide" data-gps>استعمال موقعي الحالي</button><input class="field" placeholder="ابحث عن مدينة" data-q></div><div class="group" data-list style="margin-top:.8rem"></div>`, (s, close) => {
-  const list = s.querySelector('[data-list]'), draw = q => { list.innerHTML = CITIES.filter(c => c.name.includes(q)).map(c => `<button class="row" data-c="${c.name}">${c.name}</button>`).join('') || '<p class="soon">لا نتيجة. جرّب «استعمال موقعي الحالي».</p>'; };
+export const placeSheet = () => sheet(`<h3>مدينتك</h3><p class="muted">تُحفظ على جهازك فقط وتُستعمل لحساب الأوقات.</p><div class="stack"><button class="btn gold wide" data-gps>استعمال موقعي الحالي</button><input class="field" placeholder="ابحث عن مدينة أو دولة" data-q></div><div class="group" data-list style="margin-top:.8rem"></div>`, (s, close) => {
+  const nrm = t => t.replace(/[ً-ْٰـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').toLowerCase(), cur = profiles.settings.place?.name;
+  const list = s.querySelector('[data-list]'), draw = q => { const k = nrm(q), hits = CITIES.filter(c => !k || nrm(c.name + ' ' + c.country + ' ' + c.region).includes(k)); let h = '', last = '';
+    for (const c of hits) { if (c.country !== last) { last = c.country; h += `<h3 class="pl-country">${c.country}</h3>`; } h += `<button class="row${c.name === cur ? ' on' : ''}" data-c="${c.name}"><div>${c.name}${c.region ? `<small>${c.region}</small>` : ''}</div><span class="end">${c.name === cur ? '✓' : ''}</span></button>`; }
+    list.innerHTML = h || '<p class="soon">لا نتيجة. جرّب «استعمال موقعي الحالي».</p>'; };
   draw(''); s.querySelector('[data-q]').oninput = e => draw(e.target.value.trim());
   list.onclick = async e => { const b = e.target.closest('[data-c]'); if (!b) return; await profiles.saveSettings({ place: { ...CITIES.find(c => c.name === b.dataset.c) } }); close(true); };
   s.querySelector('[data-gps]').onclick = async e => { e.target.disabled = true; try { const p = await platform.position(); await profiles.saveSettings({ place: { name: 'موقعي', lat: +p.lat.toFixed(3), lng: +p.lng.toFixed(3), tz: null, method: guessMethod(p.lat, p.lng) } }); close(true); } catch { e.target.disabled = false; toast('تعذّر تحديد الموقع. اختر مدينة من القائمة'); } };
