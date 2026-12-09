@@ -155,7 +155,7 @@ const asr = {
     if (this.ready) return Promise.resolve(); if (this.loading) return this.loading;
     const bar = on => { if ($('m-load')) $('m-load').hidden = !on; }; bar(true); if ($('m-fill')) $('m-fill').style.transform = 'scaleX(0)';
     this.loading = new Promise((resolve, reject) => {
-      this.worker = new Worker(new URL('../../js/asr-worker.js', import.meta.url), { type: 'module' });
+      this.worker = new Worker(new URL('./asr.js', import.meta.url), { type: 'module' });
       this.worker.onmessage = e => { const m = e.data;
         if (m.type === 'progress') { if ($('m-fill')) $('m-fill').style.transform = `scaleX(${m.value})`; }
         else if (m.type === 'ready') { this.ready = true; this.threads = m.threads; bar(false); resolve(); }

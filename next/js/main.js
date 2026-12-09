@@ -7,6 +7,7 @@ import { renderHome, SECTIONS } from './home.js';
 import { renderSettings } from './settings.js';
 import { platform } from './platform.js';
 import { db } from './db.js';
+import { offline } from './offline.js';
 import { openMushaf, closeMushaf, M } from './mushaf.js';
 import { renderPrayer, renderQibla, prayerWatch } from './prayer-view.js';
 import { renderAdhkar, renderTasbih } from './adhkar.js';
@@ -51,7 +52,13 @@ async function boot() {
   else if (profiles.settings.lockOnOpen) await unlock(profiles.me, false);
   applyLook(); platform.persist();
   nav('home', { first: true }); trap();
-  setTimeout(() => { for (const u of ['data/adhkar.json', '../fonts/UthmanicHafs1Ver18.woff2']) fetch(u).catch(() => { }); }, 5000);      // ليعمل كل شيء لاحقاً بلا إنترنت
+  setTimeout(warm, 6000);
+}
+// بعد كل فتح: نكمل ما ينقص للعمل بلا إنترنت (الصغير دائماً، والثقيل ٥٠ ميغا مرة واحدة إلا مع «توفير البيانات»).
+async function warm() {
+  if (!offline.supported() || !navigator.onLine) return;
+  const rec = (await profiles.get('progress'))?.settings?.reciter || 'q7', R = rec && await fetch('../data/timing/index.json').then(r => r.json()).then(l => l.find(x => x.id === rec)).catch(() => null);
+  offline.prepare({ heavy: !navigator.connection?.saveData, extra: R ? [`../../data/timing/${R.qid}.json`] : [] });
 }
 // زر الرجوع في أندرويد: يغلق اللوحة المفتوحة، ثم يرجع من القسم إلى الرئيسية، ومن الرئيسية يخرج من التطبيق.
 let trapped = false; const trap = () => { history.pushState({ app: 1 }, ''); trapped = true; };
@@ -62,7 +69,7 @@ addEventListener('popstate', () => {
   const b = $('v-back') || $('m-back'); if (b) b.click(); else nav('home'); trap();
 });
 prayerWatch(() => !!M.session?.live);
-window.__next = { profiles, nav, db, get view() { return current; } };
+window.__next = { profiles, nav, db, offline, get view() { return current; } };
 const q = new URLSearchParams(location.search);
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || q.has('sw'))) navigator.serviceWorker.register('sw.js').catch(() => { });
 boot().catch(e => { console.error(e); $('splash').classList.add('out'); $('view').innerHTML = `<div class="card soon" style="margin-top:4rem"><b style="color:var(--text)">تعذّر فتح التطبيق</b><p>${esc(e.message || e)}</p><p>التصفح الخاص يمنع التخزين على الجهاز. افتح التطبيق في نافذة عادية.</p></div>`; });

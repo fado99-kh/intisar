@@ -1,7 +1,7 @@
 // عامل خدمة المعاينة: نطاقه /next/ ومخزنه مستقل، ولا يمسّ مخازن النسخة المستقرة.
 // يحفظ أيضاً ما تطلبه المعاينة من ملفات النسخة المستقرة (بيانات المصحف والخط) لتعمل بلا إنترنت.
-const CACHE = 'intisar-next-v6';
-// الملفات الثقيلة الثابتة (نموذج السمع ٣٥ ميغا، الخطوط) في مخزن لا يُمسح مع كل تحديث، كي لا يُعاد تنزيلها.
+const CACHE = 'intisar-next-v7';
+// الملفات الثقيلة الثابتة (نموذج السمع ٣٥ ميغا، محرك ONNX ١٤ ميغا، الخطوط) في مخزن لا يُمسح مع كل تحديث، كي لا يُعاد تنزيلها.
 const ASSETS = 'intisar-next-assets-v1';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
@@ -11,7 +11,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  const fixed = /\/(fonts|models)\//.test(url.pathname), heavy = fixed || /\/(icons|brand|vendor)\//.test(url.pathname);
+  const fixed = /\/(fonts|models|vendor)\//.test(url.pathname), heavy = fixed || /\/(icons|brand)\//.test(url.pathname);
   e.respondWith((async () => {
     const cache = await caches.open(fixed ? ASSETS : CACHE), hit = await cache.match(e.request, { ignoreSearch: true });
     if (hit && heavy) return hit;
