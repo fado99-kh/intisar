@@ -1,6 +1,6 @@
 // عامل خدمة المعاينة: نطاقه /next/ ومخزنه مستقل، ولا يمسّ مخازن النسخة المستقرة.
 // يحفظ أيضاً ما تطلبه المعاينة من ملفات النسخة المستقرة (بيانات المصحف والخط) لتعمل بلا إنترنت.
-const CACHE = 'intisar-next-v4';
+const CACHE = 'intisar-next-v5';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('intisar-next-') && k !== CACHE) await caches.delete(k);

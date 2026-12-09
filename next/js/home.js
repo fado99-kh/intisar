@@ -26,7 +26,9 @@ export async function renderHome(host, nav, first) {
     </div>
     <h3>الأقسام</h3>
     <div class="grid" id="h-grid">${SECTIONS.map((x, i) => `<button class="sec" data-s="${x[0]}"><span class="ico"><img src="icons/${x[2]}.webp" alt="" width="60" height="60"></span>${x[1]}</button>`).join('')}</div>
-    <div id="h-rev"></div>`;
+    <div id="h-rev"></div>
+    <button class="card rev press" id="h-stats" style="width:100%;text-align:right"><div><b>إحصائياتي</b><small>سلسلة الأيام، الجلسات، ونسبة الحفظ</small></div><span class="btn line" style="pointer-events:none">عرض</span></button>`;
+  $('h-stats').onclick = () => nav('stats');
   $('h-me').onclick = () => nav('settings'); $('h-cont').onclick = () => nav('read');
   $('h-grid').onclick = e => { const b = e.target.closest('.sec'); if (b) nav(b.dataset.s, { from: b.querySelector('img') }); };
   $('h-goal').onclick = () => goalSheet().then(ok => ok && renderHome(host, nav));

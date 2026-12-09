@@ -1,0 +1,62 @@
+// الأذكار (نصوص «حصن المسلم» كما هي من موقعه الرسمي، بلا توليد ولا تعديل) والسبحة.
+import { $, ar, esc, toast, stagger } from './ui.js';
+import { profiles } from './profile.js';
+import { platform } from './platform.js';
+import { topBar } from './prayer-view.js';
+
+let data;
+const load = () => data || (data = fetch('data/adhkar.json').then(r => r.json()));
+const norm = s => s.replace(/[ً-ْٰـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+const FEATURED = [27, 28, 1, 25];     // الصباح والمساء، النوم، الاستيقاظ، بعد السلام من الصلاة
+const dayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+export async function renderAdhkar(host, nav, opts = {}) {
+  host.innerHTML = topBar('الأذكار') + '<div class="card soon skel">.</div>'; $('v-back').onclick = () => nav('home');
+  let D; try { D = await load(); } catch { data = null; host.innerHTML = topBar('الأذكار') + '<div class="card soon">تعذّر تحميل الأذكار. تأكد من الاتصال أول مرة ثم أعد المحاولة.</div>'; $('v-back').onclick = () => nav('home'); return; }
+  if (!$('v-back')) return;
+  if (opts.chapter) return chapter(host, nav, D, D.chapters.find(c => c.id === opts.chapter));
+  const row = c => `<button class="row" data-c="${c.id}"><div>${esc(c.title)}</div><span class="end">${ar(c.items.length)}</span></button>`;
+  host.innerHTML = topBar('الأذكار') + `<input class="field" id="ad-q" placeholder="ابحث في الأبواب" autocomplete="off" style="margin-bottom:.9rem">
+    <div id="ad-feat"><div class="ad-feat">${FEATURED.map(id => D.chapters.find(c => c.id === id)).filter(Boolean).map(c => `<button class="card press" data-c="${c.id}"><b>${esc(c.title)}</b><small>${ar(c.items.length)} ${c.items.length > 10 ? 'ذكراً' : 'أذكار'}</small></button>`).join('')}</div><h3>كل الأبواب</h3></div>
+    <div class="card group" id="ad-list"></div><p class="soon" style="font-size:.85rem">المصدر: ${esc(D.source)}. النصوص منقولة كما هي من الموقع الرسمي للكتاب (${esc(D.via)}).</p>`;
+  $('v-back').onclick = () => nav('home');
+  const draw = () => { const k = norm($('ad-q').value.trim()); $('ad-feat').hidden = !!k; const list = D.chapters.filter(c => !k || norm(c.title).includes(k)); $('ad-list').innerHTML = list.map(row).join('') || '<p class="soon">لا يوجد باب بهذا الاسم</p>'; };
+  draw(); $('ad-q').oninput = draw;
+  host.onclick = e => { const b = e.target.closest('[data-c]'); if (b) nav('adhkar', { chapter: +b.dataset.c }); };
+  if (!opts.quiet) stagger(host);
+}
+function chapter(host, nav, D, c) {
+  host.onclick = null; const left = c.items.map(i => i.repeat);
+  host.innerHTML = `<div class="top"><button class="round" id="v-back" aria-label="رجوع"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><h2 style="font-size:1.12rem">${esc(c.title)}</h2></div>
+    <div class="ad-prog"><i id="ad-bar"></i></div>
+    ${c.items.map((it, i) => `<article class="card dhikr" data-i="${i}"><p class="ad-text">${esc(it.text)}</p><div class="ad-foot"><small>${ar(i + 1)} من ${ar(c.items.length)}${it.repeat > 1 ? ` · يُكرَّر ${ar(it.repeat)} مرات` : ''}</small><button class="ad-count" data-i="${i}" aria-label="عدّ"><b>${ar(it.repeat)}</b></button></div></article>`).join('')}
+    <p class="soon" style="font-size:.85rem">المصدر: ${esc(D.source)}، باب «${esc(c.title)}».</p>`;
+  $('v-back').onclick = () => nav('adhkar', { quiet: true });
+  const bar = () => { $('ad-bar').style.transform = `scaleX(${left.filter(n => !n).length / left.length})`; };
+  host.querySelectorAll('.ad-count').forEach(b => b.onclick = () => { const i = +b.dataset.i; if (!left[i]) return; left[i]--; platform.haptic(left[i] ? 'light' : 'success'); b.firstChild.textContent = left[i] ? ar(left[i]) : '✓';
+    if (!left[i]) { const card = b.closest('.dhikr'); card.classList.add('done'); bar(); const nx = card.nextElementSibling; if (nx?.classList.contains('dhikr')) { const a = nx.getBoundingClientRect(), h = host.getBoundingClientRect(); host.scrollTo({ top: host.scrollTop + a.top - h.top - 90, behavior: 'smooth' }); } else if (left.every(n => !n)) toast('أتممت أذكار هذا الباب'); } });
+  host.scrollTop = 0;
+}
+
+/* ---------- السبحة ---------- */
+const PHRASES = ['سبحان الله', 'الحمد لله', 'الله أكبر', 'لا إله إلا الله', 'أستغفر الله', 'سبحان الله وبحمده', 'لا حول ولا قوة إلا بالله'];
+const TARGETS = [33, 99, 100, 0];
+export async function renderTasbih(host, nav) {
+  const T = { phrase: 0, target: 33, count: 0, total: 0, days: {}, ...((await profiles.get('tasbih')) || {}) }; let saveT;
+  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => profiles.set('tasbih', T), 500); };
+  host.innerHTML = topBar('السبحة') + `<div class="tasbih">
+    <div class="chips ts-ph" id="ts-ph">${PHRASES.map((p, i) => `<button class="btn ${i === T.phrase ? 'gold' : 'line'}" data-p="${i}">${p}</button>`).join('')}</div>
+    <button class="ts-pad" id="ts-pad" aria-label="تسبيحة"><svg viewBox="0 0 200 200"><circle class="bg" cx="100" cy="100" r="92"/><circle class="fg" id="ts-ring" pathLength="1" cx="100" cy="100" r="92"/></svg><span><b id="ts-n"></b><small id="ts-of"></small></span></button>
+    <p class="ts-phrase" id="ts-cur"></p>
+    <div class="m-row" style="grid-template-columns:1fr 1fr"><span class="seg" id="ts-target" style="--n:4;--k:${Math.max(0, TARGETS.indexOf(T.target))}"><i></i>${TARGETS.map(t => `<button data-t="${t}" aria-pressed="${t === T.target}">${t ? ar(t) : 'حرّ'}</button>`).join('')}</span><button class="btn line" id="ts-reset">تصفير</button></div>
+    <p class="soon" id="ts-tot"></p></div>`;
+  $('v-back').onclick = () => nav('home');
+  const show = () => { $('ts-n').textContent = ar(T.count); $('ts-of').textContent = T.target ? `من ${ar(T.target)}` : 'عدّ حرّ'; $('ts-cur').textContent = PHRASES[T.phrase]; $('ts-ring').style.strokeDashoffset = T.target ? 1 - Math.min(1, T.count / T.target) : 1;
+    $('ts-tot').textContent = `اليوم ${ar(T.days[dayKey()] || 0)} · المجموع ${ar(T.total)}`; };
+  $('ts-pad').onclick = () => { T.count++; T.total++; const k = dayKey(); T.days[k] = (T.days[k] || 0) + 1; const keys = Object.keys(T.days); if (keys.length > 60) delete T.days[keys.sort()[0]];
+    const hit = T.target && T.count % T.target === 0; platform.haptic(hit ? 'success' : 'light'); const pad = $('ts-pad'); pad.classList.remove('hit'); if (hit) { void pad.offsetWidth; pad.classList.add('hit'); toast(`أتممت ${ar(T.count)}`); } show(); save(); };
+  $('ts-reset').onclick = () => { T.count = 0; show(); save(); };
+  $('ts-ph').onclick = e => { const b = e.target.closest('[data-p]'); if (!b) return; T.phrase = +b.dataset.p; T.count = 0; [...$('ts-ph').children].forEach(x => { x.className = 'btn ' + (x === b ? 'gold' : 'line'); }); show(); save(); };
+  $('ts-target').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; T.target = +b.dataset.t; const el = $('ts-target'); [...el.querySelectorAll('button')].forEach((x, i) => { x.setAttribute('aria-pressed', x === b); if (x === b) el.style.setProperty('--k', i); }); show(); save(); };
+  show(); return () => { clearTimeout(saveT); profiles.set('tasbih', T); };
+}
