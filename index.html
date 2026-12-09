@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4B3B70">
+<title>انتصار</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="انتصار">
+<link rel="preload" href="fonts/amiri-quran-arabic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- الرئيسية -->
+<section class="screen" data-screen="home">
+  <header class="home-head">
+    <p class="greet" id="greet">السلام عليكم</p>
+    <h1 class="brand">انتصار</h1>
+    <button class="icon-btn" data-go="settings" aria-label="الإعدادات">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg>
+    </button>
+  </header>
+  <div class="home-body">
+    <div class="streak" id="streak"></div>
+    <button class="resume" id="resume" hidden></button>
+    <button class="tile tile-main" data-go="pick" data-mode="recite">
+      <span class="tile-title">سمّعي</span>
+      <span class="tile-sub">اقرئي من حفظكِ وأنا أتابع معكِ</span>
+    </button>
+    <div class="tile-row">
+      <button class="tile" data-go="read">
+        <span class="tile-title">المصحف</span>
+        <span class="tile-sub">قراءة بخط كبير</span>
+      </button>
+      <button class="tile" data-go="progress">
+        <span class="tile-title">تقدّمي</span>
+        <span class="tile-sub">ما سمّعتِه ومواضع المراجعة</span>
+      </button>
+    </div>
+  </div>
+</section>
+
+<!-- اختيار السورة -->
+<section class="screen" data-screen="pick" hidden>
+  <header class="bar">
+    <button class="back" data-back>رجوع</button>
+    <h2 id="pick-title">اختاري السورة</h2>
+  </header>
+  <div class="search"><input id="sura-search" type="search" placeholder="ابحثي باسم السورة أو رقمها" autocomplete="off"></div>
+  <ol class="sura-list" id="sura-list"></ol>
+</section>
+
+<!-- تحديد الآيات -->
+<section class="screen" data-screen="range" hidden>
+  <header class="bar">
+    <button class="back" data-back>رجوع</button>
+    <h2 id="range-title"></h2>
+  </header>
+  <div class="range-body">
+    <p class="lead" id="range-lead"></p>
+    <div class="stepper">
+      <span class="stepper-label">من الآية</span>
+      <button class="step" data-step="from" data-d="-1" aria-label="أقل">−</button>
+      <input id="from" inputmode="numeric" pattern="[0-9]*" aria-label="من الآية">
+      <button class="step" data-step="from" data-d="1" aria-label="أكثر">+</button>
+    </div>
+    <div class="stepper">
+      <span class="stepper-label">إلى الآية</span>
+      <button class="step" data-step="to" data-d="-1" aria-label="أقل">−</button>
+      <input id="to" inputmode="numeric" pattern="[0-9]*" aria-label="إلى الآية">
+      <button class="step" data-step="to" data-d="1" aria-label="أكثر">+</button>
+    </div>
+    <button class="link-btn" id="whole">السورة كاملة</button>
+    <button class="btn btn-primary btn-xl" id="start-recite">ابدئي التسميع</button>
+  </div>
+</section>
+
+<!-- التسميع -->
+<section class="screen" data-screen="recite" hidden>
+  <header class="bar">
+    <button class="back" id="recite-end">إنهاء</button>
+    <h2 id="recite-title"></h2>
+    <span class="count" id="recite-count"></span>
+  </header>
+  <div class="page-wrap" id="recite-scroll">
+    <div class="mushaf" id="recite-page"></div>
+  </div>
+  <footer class="dock">
+    <p class="status" id="status" aria-live="polite"></p>
+    <div class="dock-row">
+      <button class="btn btn-quiet" id="hint">ذكّريني</button>
+      <button class="mic" id="mic" aria-label="ابدئي التلاوة">
+        <span class="mic-ring" id="mic-ring"></span>
+        <svg class="mic-icon" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+        <svg class="pause-icon" viewBox="0 0 24 24" width="40" height="40" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>
+      </button>
+      <button class="btn btn-quiet" id="test-file" hidden>ملف صوتي</button>
+      <span class="dock-spacer" id="dock-spacer"></span>
+    </div>
+    <input type="file" id="file-input" accept="audio/*" hidden>
+  </footer>
+</section>
+
+<!-- ملخص الجلسة -->
+<section class="screen" data-screen="summary" hidden>
+  <header class="bar"><h2>ملخص التسميع</h2></header>
+  <div class="summary-body" id="summary-body"></div>
+  <footer class="dock dock-col">
+    <button class="btn btn-primary btn-xl" id="again">أعيدي التسميع</button>
+    <button class="btn btn-quiet btn-xl" data-home>الرئيسية</button>
+  </footer>
+</section>
+
+<!-- المصحف -->
+<section class="screen" data-screen="read" hidden>
+  <header class="bar">
+    <button class="back" data-back>رجوع</button>
+    <button class="sura-switch" id="read-pick"></button>
+    <div class="size">
+      <button class="step" id="size-down" aria-label="تصغير الخط">أ−</button>
+      <button class="step" id="size-up" aria-label="تكبير الخط">أ+</button>
+    </div>
+  </header>
+  <div class="page-wrap" id="read-scroll">
+    <div class="mushaf" id="read-page"></div>
+    <div class="read-nav">
+      <button class="btn btn-quiet" id="read-next">السورة التالية</button>
+      <button class="btn btn-quiet" id="read-prev">السورة السابقة</button>
+    </div>
+  </div>
+</section>
+
+<!-- التقدّم -->
+<section class="screen" data-screen="progress" hidden>
+  <header class="bar">
+    <button class="back" data-back>رجوع</button>
+    <h2>تقدّمي</h2>
+  </header>
+  <div class="progress-body" id="progress-body"></div>
+</section>
+
+<!-- الإعدادات -->
+<section class="screen" data-screen="settings" hidden>
+  <header class="bar">
+    <button class="back" data-back>رجوع</button>
+    <h2>الإعدادات</h2>
+  </header>
+  <div class="settings-body">
+    <fieldset class="opt">
+      <legend>طريقة الاستماع</legend>
+      <label><input type="radio" name="engine" value="local"><span><b>داخل الجهاز</b><small>صوتكِ لا يخرج من الهاتف. مدرَّب على تلاوة القرآن.</small></span></label>
+      <label><input type="radio" name="engine" value="web"><span><b>خدمة المتصفح</b><small>أسرع على بعض الهواتف، تحتاج إنترنت، والصوت يُرسل لخدمة المتصفح.</small></span></label>
+    </fieldset>
+    <label class="check"><input type="checkbox" id="test-mode"><span>إظهار زر «ملف صوتي» للتجربة</span></label>
+    <button class="btn btn-quiet" id="wipe">مسح سجل التقدّم</button>
+    <div class="about">
+      <p>نص القرآن الكريم من <a href="https://tanzil.net" target="_blank" rel="noopener">مشروع تنزيل (tanzil.net)</a> بالرسم العثماني، دون أي تعديل.</p>
+      <p>الاستماع بنموذج مفتوح المصدر (whisper-base-ar-quran، رخصة Apache-2.0). الخط: Amiri Quran.</p>
+      <p>التعرّف الآلي قد يخطئ؛ الحَكَم الأخير هو المصحف وحفظكِ.</p>
+    </div>
+  </div>
+</section>
+
+<!-- تجهيز السمع -->
+<div class="overlay" id="loading" hidden>
+  <div class="overlay-card">
+    <p class="overlay-title">أجهّز السمع…</p>
+    <div class="bar-track"><div class="bar-fill" id="load-fill"></div></div>
+    <p class="overlay-sub" id="load-sub">أول مرة فقط، قد يأخذ دقيقة.</p>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
