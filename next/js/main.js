@@ -14,7 +14,8 @@ import { renderAdhkar, renderTasbih } from './adhkar.js';
 import { renderStats } from './stats.js';
 import { renderReview } from './review.js';
 import { renderExam } from './exam.js';
-const VIEWS = { prayer: renderPrayer, qibla: renderQibla, adhkar: renderAdhkar, tasbih: renderTasbih, stats: renderStats, review: renderReview, exam: renderExam };
+import { renderEvents } from './events.js';
+const VIEWS = { prayer: renderPrayer, qibla: renderQibla, adhkar: renderAdhkar, tasbih: renderTasbih, stats: renderStats, review: renderReview, exam: renderExam, events: renderEvents };
 let cleanup = null;
 
 root.style.setProperty('--stars', `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><path fill="none" stroke="#000" d="M14 14h28v28H14zM28 8.2 47.8 28 28 47.8 8.2 28z"/></svg>')}")`);
@@ -36,7 +37,7 @@ export async function nav(name, opts = {}) {
   await closeMushaf(); if (cleanup) { const c = cleanup; cleanup = null; try { (await c)?.(); } catch { /* */ } }
   if (name === 'boot') return boot();
   const host = $('view'), from = opts.from;
-  const draw = () => { host.scrollTop = 0; host.classList.remove('bare'); current = name; setTab({ qibla: 'prayer', listen: 'read', adhkar: 'home', tasbih: 'home', stats: 'home', exam: 'hifz', review: 'hifz' }[name] || name); $('tabs').classList.toggle('away', MUSHAF.includes(name));
+  const draw = () => { host.scrollTop = 0; host.classList.remove('bare'); current = name; setTab({ qibla: 'prayer', listen: 'read', adhkar: 'home', tasbih: 'home', stats: 'home', events: 'home', exam: 'hifz', review: 'hifz' }[name] || name); $('tabs').classList.toggle('away', MUSHAF.includes(name));
     if (name === 'home') renderHome(host, nav, opts.first); else if (MUSHAF.includes(name)) openMushaf(host, name, nav, opts); else if (name === 'settings') renderSettings(host, nav, () => nav('settings', { quiet: true })); else if (VIEWS[name]) cleanup = VIEWS[name](host, nav, opts); else section(host, name); };
   if (opts.quiet || opts.first) return draw();
   if (from) from.style.viewTransitionName = 'hero';

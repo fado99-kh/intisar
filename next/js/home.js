@@ -27,9 +27,11 @@ export async function renderHome(host, nav, first) {
     <h3>الأقسام</h3>
     <div class="grid" id="h-grid">${SECTIONS.map((x, i) => `<button class="sec" data-s="${x[0]}"><span class="ico"><img src="icons/${x[2]}.webp" alt="" width="60" height="60"></span>${x[1]}</button>`).join('')}</div>
     <div id="h-rev"></div>
+    <button class="card rev press" id="h-events" style="width:100%;text-align:right"><div><b>المناسبات الإسلامية</b><small id="h-ev-next">الأعياد والمواسم القادمة</small></div><span class="btn line" style="pointer-events:none">افتح</span></button>
     <button class="card rev press" id="h-review" style="width:100%;text-align:right"><div><b>مراجعة اليوم</b><small>مواضع الخطأ والسور التي حان وقتها</small></div><span class="btn line" style="pointer-events:none">افتح</span></button>
     <button class="card rev press" id="h-stats" style="width:100%;text-align:right"><div><b>إحصائياتي</b><small>سلسلة الأيام، الجلسات، ونسبة الحفظ</small></div><span class="btn line" style="pointer-events:none">عرض</span></button>`;
-  $('h-stats').onclick = () => nav('stats'); $('h-review').onclick = () => nav('review');
+  $('h-stats').onclick = () => nav('stats'); $('h-review').onclick = () => nav('review'); $('h-events').onclick = () => nav('events');
+  import('./events.js').then(({ upcoming, leftText }) => { const e = upcoming(s.hijriAdj || 0, new Date(), 370)[0], el = $('h-ev-next'); if (e && el) el.textContent = `${e.name} ${leftText(e.left)}`; });
   $('h-me').onclick = () => nav('settings'); $('h-cont').onclick = () => nav('read');
   $('h-grid').onclick = e => { const b = e.target.closest('.sec'); if (b) nav(b.dataset.s, { from: b.querySelector('img') }); };
   $('h-goal').onclick = () => goalSheet().then(ok => ok && renderHome(host, nav));

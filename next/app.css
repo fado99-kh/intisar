@@ -368,3 +368,23 @@ button.row{transition:background var(--t-fast)} button.row:active{background:col
 .row{flex-wrap:wrap}.row .end{max-width:100%}
 .tasbih .m-row{grid-template-columns:1fr!important}.tasbih .seg{display:grid;width:100%}
 .top h2{min-width:0}
+/* ---------- المناسبات الإسلامية: خط زمني ---------- */
+.ev-hero{padding:1.2rem 1.1rem;text-align:center;display:grid;gap:.15rem;justify-items:center;margin-bottom:.4rem}
+.ev-hero::before{content:"";position:absolute;inset:0;opacity:.07;background:var(--gold);-webkit-mask:var(--stars) 0 0/3.5rem;mask:var(--stars) 0 0/3.5rem}
+.ev-hero>*{position:relative}.ev-hero small{color:var(--muted);font-size:.88rem}.ev-hero>b{font:600 1.7rem/1.4 Readex}
+.ev-count{display:flex;align-items:baseline;gap:.4rem;color:var(--gold2)}.ev-count span{font:600 3.2rem/1.1 Readex;font-variant-numeric:tabular-nums}.ev-count em{font-style:normal;font-size:1.05rem}
+.ev-month{font:600 1.25rem Readex;margin:1.3rem .2rem .7rem}
+.ev{display:grid;grid-template-columns:4.1rem 1fr;gap:.6rem;position:relative;padding-bottom:.8rem}
+.ev::before{content:"";position:absolute;inset-inline-start:2.05rem;top:3.6rem;bottom:.15rem;width:2px;margin-inline-start:-1px;border-radius:2px;background:var(--line)}
+.ev:last-child::before{display:none}
+.ev-day{display:grid;justify-items:center;align-content:start;gap:.05rem;padding-top:.35rem}
+.ev-day b{font:600 1.75rem/1.1 Readex;font-variant-numeric:tabular-nums}.ev-day small{color:var(--muted);font-size:.8rem}
+.ev-card{padding:.9rem 1rem .8rem;display:grid;gap:.35rem}
+.ev-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem}.ev-head b{font:600 1.12rem/1.5 Readex}
+.ev-card p{color:var(--muted);font-size:.92rem;line-height:1.7}
+.ev-foot{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin-top:.15rem}.ev-foot small{color:var(--muted);font-size:.82rem}
+.ev-chip{font-size:.85rem;font-weight:500;padding:.2rem .75rem;border-radius:var(--r-pill);border:1px solid var(--line);color:var(--text)}
+.ev-chip.soonish{border-color:var(--gold);color:var(--gold2)}
+.ev.eid .ev-card{border-color:var(--gold);background:linear-gradient(160deg,color-mix(in srgb,var(--gold) 16%,var(--surface2)),var(--surface))}
+.ev.eid .ev-day b,.ev.eid .ev-head b{color:var(--gold2)}
+.ev.now .ev-chip{background:linear-gradient(160deg,var(--gold2),var(--gold));color:var(--on-gold);border-color:transparent}
