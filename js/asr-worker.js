@@ -56,6 +56,8 @@ self.onmessage = async e => {
     if (m.type === 'load') return await load();
     if (m.type === 'start') { decoder.reset(); active = true; wantStop = false; pump(); }
     else if (m.type === 'audio') { if (active) decoder.push(m.samples); }
+    else if (m.type === 'cut') { if (active) decoder.cut(m.t); }
+    else if (m.type === 'soft') { if (active) decoder.soft(m.t, m.text); }
     else if (m.type === 'stop') { if (active) { wantStop = true; pump(); } else self.postMessage({ type: 'words', final: [], tentative: [], now: 0, end: true }); }
   } catch (err) { self.postMessage({ type: 'error', message: String(err && err.message || err), fatal: m.type === 'load' }); }
 };

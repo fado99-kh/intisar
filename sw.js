@@ -1,5 +1,5 @@
 // يحفظ التطبيق والنموذج والمصحف على الجهاز ليعمل بلا إنترنت بعد أول فتح. (التلاوات المنزّلة في مخزن مستقل لا يُمسح عند التحديث)
-const CACHE = 'intisar-v3', KEEP = ['intisar-audio-v1'];
+const CACHE = 'intisar-v4', KEEP = ['intisar-audio-v1'];
 self.addEventListener('install', () => { self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== CACHE && !KEEP.includes(k)) await caches.delete(k);

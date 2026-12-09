@@ -5,15 +5,15 @@
 //  3) إذا احتوت النافذة وقفة طويلة ينسى ما قبلها (مدرَّب على آية واحدة) ← نقطّع عند كل نَفَس: كل مقطع بين وقفتين يُقرأ كاملاً ويُثبَّت كله.
 const SR = 16000, FRAME = 640, VF = 320;          // 40ms لكل إطار خرج، 20ms لكل إطار كشف صوت
 export class StreamDecoder {
-  constructor({ infer, tokens, ctxWords = 4, minLeft = 2.5, lag = 0.4, maxWin = 14, pad = 0.5, stable = 0.9, tol = 3, pause = 0.55, guard = 0.5, squeeze = 0.07, settle = 0.25, dupSkip = true }) {
-    this.guard = guard * SR; this.squeeze = squeeze * SR; this.settle = settle * SR; this.dupSkip = dupSkip;
+  constructor({ infer, tokens, ctxWords = 4, minLeft = 2.5, lag = 0.4, maxWin = 14, pad = 0.5, stable = 0.9, tol = 3, pause = 0.55, guard = 0.5, squeeze = 0.07, settle = 0.25, dupSkip = true, lead = 0, longWin = 8, softStable = 0.5 }) {
+    this.guard = guard * SR; this.squeeze = squeeze * SR; this.settle = settle * SR; this.dupSkip = dupSkip; this.lead = Math.round(lead * SR); this.softStable = softStable * SR; this.forceUntil = 0; this.pendingCut = 0; this.longWin = longWin * SR;
     this.infer = infer; this.tokens = tokens; this.sep = tokens.length - 1;
     this.ctxWords = ctxWords; this.minLeft = minLeft * SR; this.lag = lag * SR; this.maxWin = maxWin * SR; this.pad = Math.round(pad * SR);
     this.stable = stable * SR; this.tol = tol * FRAME; this.pause = pause * SR;
     this.reset();
   }
   reset() {
-    this.chunks = []; this.base = 0; this.total = 0; this.lastDecoded = -1; this.prev = []; this.hist = [];
+    this.chunks = []; this.pendingCut = 0; this.forceUntil = 0; this.base = 0; this.total = 0; this.lastDecoded = -1; this.prev = []; this.hist = [];
     this.segStart = 0; this.committed = 0; this.lastSpeech = 0; this.segSpeech = 0;
     this.floor = 0.002; this.vrem = null; this.level = 0;
   }
@@ -34,16 +34,32 @@ export class StreamDecoder {
   }
   get speaking() { return this.segSpeech >= 5 && this.total - this.lastSpeech < this.pause; }
   _window(start, end) {
-    const n = end - start; const out = new Float32Array(n + this.pad); let pos = this.base, o = 0;
+    const n = end - start, L = this.lead; const out = new Float32Array(L + n + this.pad); let pos = this.base, o = L;
+    for (let i = 0; i < L; i++) out[i] = (Math.random() - 0.5) * 2e-4;               // صمت خفيف في الأول: النافذة قد تبدأ وسط كلام متصل
     for (const c of this.chunks) { const from = Math.max(0, start - pos), to = Math.min(c.length, end - pos); if (from < to) { out.set(c.subarray(from, to), o); o += to - from; } pos += c.length; if (pos >= end) break; }
-    for (let i = n; i < out.length; i++) out[i] = (Math.random() - 0.5) * 2e-4;      // صمت خفيف في الآخر
+    for (let i = L + n; i < out.length; i++) out[i] = (Math.random() - 0.5) * 2e-4;      // صمت خفيف في الآخر
     return out;
   }
   _trim(start) { while (this.chunks.length && this.base + this.chunks[0].length <= start) { this.base += this.chunks[0].length; this.chunks.shift(); } }
+  /** المتتبّع يخبرنا أن الكلمة المنتهية عند tSec ختمت آية: النافذة التالية تبدأ بعدها (بين الكلمتين) */
+  cut(tSec) {
+    const t = Math.round(tSec * SR), h = this.hist; let k = -1;
+    for (let i = h.length - 1; i >= 0; i--) if (Math.abs(h[i].t1 - t) <= 2 * FRAME) { k = i; break; }
+    if (k < 0) return false;
+    // لا نقطع حتى تظهر كلمة بعدها: آخر الآية يُمدّ عند الوقف، والقطع عند نهاية الكلمة المسموعة يترك ذيل المدّ في النافذة الجديدة
+    // فيخرج حرفاً شارداً يُحسب أول كلمة من الآية التالية (قيس: 12 «مختلفة» كاذبة في 612 مقطعاً).
+    const nextT0 = h[k + 1] ? h[k + 1].t0 : this.prev[0] ? this.prev[0].t0 : -1;
+    if (nextT0 < 0) { this.pendingCut = t; return false; }
+    const c = Math.round((h[k].t1 + Math.max(h[k].t1, nextT0)) / 2); this.pendingCut = 0; if (c <= this.segStart) return false;
+    this.segStart = c; this.hist = h.slice(k + 1); this._trim(c); return true;
+  }
+  /** المتتبّع يرى أن كلمة غير مثبّتة بعد (تنتهي عند tSec) تختم آية: تُثبَّت أبكر (دون انتظار كلمة بعدها) ثم تُقطع النافذة بعدها.
+   *  بلا هذا تبقى آخر كلمة في الآية معلّقة حتى تدخل الآية التالية النافذة، وعندها يُسقطها النموذج (قيس: «الرحيم» في البسملة ← «ناقصة»). */
+  soft(tSec, text) { this.forceUntil = Math.round(tSec * SR); this.forceText = text; }
   _start(end) {
     // النافذة تبدأ من أول المقطع؛ وإن طال المقطع فمن قبل آخر ctxWords كلمة مثبّتة (في الفراغ بين كلمتين)
     const h = this.hist; let s = Math.max(this.base, this.segStart);
-    if (end - s > 8 * SR && h.length > this.ctxWords) {
+    if (end - s > this.longWin && h.length > this.ctxWords) {
       let k = h.length - this.ctxWords; while (k > 0 && this.committed - h[k].t0 < this.minLeft) k--;
       if (k > 0) s = Math.max(s, Math.round((h[k - 1].t1 + h[k].t0) / 2));
     }
@@ -76,7 +92,7 @@ export class StreamDecoder {
     if (end - start < 0.3 * SR) return null;
     this.lastDecoded = this.total;
     const x = this._window(start, end); const { data, T, V } = await this.infer(x);
-    const words = this._decode(data, T, V, start);
+    const words = this._decode(data, T, V, start - this.lead);
     // الجديد = ما يأتي بعد آخر الكلمات المثبّتة في هذا المقطع: نطابق ذيل المثبّت مع ما قُرئ الآن بالنص (أزمنة CTC تنزاح بين تشغيل وآخر)
     let cut = 0; const H = this.hist, n = H.length;
     if (n) {
@@ -91,7 +107,7 @@ export class StreamDecoder {
         if (score >= 0.5 && score > bestRun) { bestRun = score; cut = j; }
       }
       if (!bestRun) { while (cut < words.length && (words[cut].t0 + words[cut].t1) / 2 <= this.committed) cut++; }
-    }
+    } else while (cut < words.length && (words[cut].t0 + words[cut].t1) / 2 <= this.committed) cut++;
     const fresh = words.slice(cut);
     for (let k = 0; k < fresh.length; k++) { const w = fresh[k], p = this.prev[k];
       const same = p && p.text === w.text && Math.abs(p.t0 - w.t0) <= this.tol && Math.abs(p.t1 - w.t1) <= this.tol;
@@ -108,13 +124,18 @@ export class StreamDecoder {
       if (keep < fresh.length) while (keep > 0 && (fresh[keep].t0 - fresh[keep - 1].t0) / fresh[keep - 1].text.length < this.squeeze) keep--;
     }
     const edge = this.total - this.lag, fin = [], tent = [], held = []; let nFin = 0;
+    if (this.forceUntil && this.total - this.forceUntil > 3 * SR) this.forceUntil = 0;
+    const fu = this.forceUntil, ft = this.forceText, forced = w => fu && w.t1 <= fu + 3 * FRAME && (w.t1 < fu - 4 * FRAME || !ft || w.text === ft) && this.total - w.first >= this.softStable && w.t1 <= this.total - this.guard;
     fresh.forEach((w, k) => {
       const o = { text: w.text, t0: w.t0 / SR, t1: w.t1 / SR, conf: Math.exp(w.p / w.n) };
-      if (k === nFin && (endSeg ? k < keep : (this.total - w.first >= this.stable && w.inner !== undefined && this.total - w.inner >= this.settle && w.t1 <= edge))) { fin.push(o); this.hist.push({ t0: w.t0, t1: w.t1, text: w.text }); this.committed = w.t1; nFin++; } else if (!endSeg) tent.push(o); else if (k >= keep) held.push(o);
+      if (k === nFin && (endSeg ? k < keep : (forced(w) || (this.total - w.first >= this.stable && w.inner !== undefined && this.total - w.inner >= this.settle && w.t1 <= edge)))) { fin.push(o); this.hist.push({ t0: w.t0, t1: w.t1, text: w.text }); this.committed = w.t1; nFin++; } else if (!endSeg) tent.push(o); else if (k >= keep) held.push(o);
     });
+    if (!endSeg && fu && nFin && Math.abs(this.committed - fu) <= 4 * FRAME && (!ft || fin[fin.length - 1].text === ft)) {   // الكلمة المثبّتة هي الخاتمة نفسها لا كلمة قبلها (النموذج «يُكمل» الآية قبل نطقها فيأتي زمن الخاتمة مبكراً)      // ثُبّتت خاتمة الآية: النافذة التالية تبدأ بعدها
+      fin[fin.length - 1].tail = true; this.forceUntil = 0; this.pendingCut = this.committed;
+    }
     if (endSeg) {                                   // مقطع جديد بعد الوقفة
-      this.segStart = this.committed = this.total - Math.round(0.25 * SR); this.hist = []; this.prev = []; this.segSpeech = 0; this.lastDecoded = -1; this._trim(this.segStart);
-    } else { this.prev = fresh.slice(nFin); if (this.hist.length > 60) this.hist.splice(0, this.hist.length - 60); this._trim(this._start(this.total) - SR); }
+      this.pendingCut = 0; this.forceUntil = 0; this.segStart = this.committed = this.total - Math.round(0.25 * SR); this.hist = []; this.prev = []; this.segSpeech = 0; this.lastDecoded = -1; this._trim(this.segStart);
+    } else { this.prev = fresh.slice(nFin); if (this.pendingCut) this.cut(this.pendingCut / SR); if (this.hist.length > 60) this.hist.splice(0, this.hist.length - 60); this._trim(this._start(this.total) - SR); }
     if (endSeg) { held.forEach(w => { w.tail = true; }); if (fin.length) fin[fin.length - 1].tail = true; }   // آخر كلمة قبل الوقفة: حرفها الأخير غير موثوق
     // held: كلمات منطقة الحارس عند الوقفة. لا تُثبَّت ولا تُهمل: المتتبّع يحكم عليها مما يُقال بعد الوقفة
     // (إن أكملت القارئة مما بعدها فقد قيلت فعلاً؛ وإن بدأت بها فهي إكمال من النموذج).

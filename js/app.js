@@ -192,6 +192,7 @@ function onWords(m) {
   const s = app.session; if (!s) return;
   if (s.search) return searchWords(m);
   const r = tracker.feed(m.final, m.tentative, m.now + (m.end ? 5 : 0), m.held);
+  if (r.cutAt !== undefined) asr.post({ type: 'cut', t: r.cutAt }); else if (r.softAt !== undefined) asr.post({ type: 'soft', t: r.softAt, text: r.softText });      // نهاية آية بلا وقفة: نافذة التعرّف تبدأ بعدها
   if (m.end) { tracker.finish(); s.stopping?.(); }
   if (s.live) { if (!r.located) setStatus(r.unclear ? 'unclear' : 'locating', r.unclear ? 'warn' : 'live'); else setStatus(r.unclear ? 'unclear' : 'listening', r.unclear ? 'warn' : 'live'); }
   if (tracker.located) { const head = Math.min(tracker.head, Q.W - 1), p = Q.pageOfWord(head); if (p !== app.page && (s.live || m.end)) { goto(p); updateDock(); return; } }

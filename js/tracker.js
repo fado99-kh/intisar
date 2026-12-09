@@ -10,7 +10,7 @@ const like = (a, b, miss = 1) => a.length === b.length && a.filter((x, i) => sim
 export class Tracker {
   constructor(Q) { this.Q = Q; this.reset(0); }
   reset(cursor = 0) {
-    this.cursor = cursor; this.pos = cursor; this.located = false;
+    this.cursor = cursor; this.pos = cursor; this.located = false; this.cutG = -1; this.tentSeen = new Map(); this.now = 0; this.lastFinal = null;
     this.sealed = new Map(); this.preview = new Map(); this.extras = []; this.previewExtras = [];
     this.pending = []; this.fresh = true; this.lo = Infinity; this.hi = -1; this.previewPos = cursor;
     this.startedAt = Date.now(); this.unclear = false; this.heardWords = 0; this.run = []; this.held = null;
@@ -83,6 +83,7 @@ export class Tracker {
       // الكلمة قد تمرّ مرتين في الدفعة نفسها (إعادة): خطأ ثم صواب = خطأ صُحِّح، وصواب ثم خطأ = خطأ
       const before = seen.get(g); seen.set(g, op.type);
       if (op.type === 'ok') { if (before && before !== 'ok' && final) target.set(g, { ...target.get(g), fixed: true }); else target.set(g, { status: 'ok' }); }
+      else if (final && op.type === 'missed' && this.tentSeen.get(g)?.n >= 2 && this.now - this.tentSeen.get(g).at < 12) target.set(g, { status: 'ok' });   // سُمعت خاتمة الآية مرتين قبل أن يُسقطها النموذج (قيس: «الرحيم» في بسملة متصلة بما بعدها)
       else if (final) target.set(g, { status: op.type, heard: op.heard || null });
     }
     let pos = Math.max(base, start + res.end);
@@ -96,7 +97,16 @@ export class Tracker {
    */
   feed(finals, tentative = [], now = 0, held) {
     const segEnd = Array.isArray(held);               // المحرّك أعلن وقفة نَفَس
-    for (const w of finals) { this.pending.push(w); this.heardWords++; }
+    this.now = now;
+    for (const w of finals) {
+      // النموذج ثبّت كلمة مبتورة ثم أعادها كاملة من الزمن نفسه («الرح» ثم «الرحيم»): تصحيح من النموذج لا إعادة من القارئة
+      const last = this.lastFinal; this.lastFinal = w;
+      if (last && Math.abs(w.t0 - last.t0) < 0.2 && w.text.length > last.text.length && w.text.startsWith(last.text)) {
+        if (this.pending[this.pending.length - 1] === last) { this.pending[this.pending.length - 1] = w; continue; }
+        let done = false; for (let g = this.pos - 1; g >= this.pos - 3 && !done; g--) { const e = this.sealed.get(g); if (e && e.status === 'wrong' && e.heard === last.text && similarity(w.text, this.Q.keys[g]) >= 0.8) { this.sealed.set(g, { status: 'ok' }); done = true; } }
+        if (done) continue;
+      }
+      this.pending.push(w); this.heardWords++; }
     if (this.held && this.located) this._resolveHeld(segEnd && held.length > 0);
     if (segEnd && held.length) this.held = { words: held.slice(), at: this.pending.length };
     this.preview = new Map(); this.previewExtras = []; this.previewPos = this.pos; this.unclear = false;
@@ -135,6 +145,13 @@ export class Tracker {
       if (hyp.length >= 8) this.pending.splice(0, this.pending.length - 3);   // كلام غير مفهوم: لا نسجّل شيئاً
     }
     this.previewPos = res.pos;
+    // نهاية آية وصلت إليها القراءة دون وقفة: نخبر المحرّك بزمنها ليبدأ نافذته بعدها.
+    // النموذج مدرَّب على آية واحدة؛ نافذة فيها أكثر من آية تجعله يُسقط كلاماً (قيس: قراءة متصلة بلا وقفات ← 5% علامات كاذبة بالسرعة العادية و12% بالسريعة).
+    let cutAt;
+    if (!res.unclear) { const Q = this.Q;
+      for (let g = Math.min(res.pos, Q.W) - 1; g >= this.pos && g > this.cutG; g--) if (Q.wordVerse[g] !== Q.wordVerse[g + 1]) {
+        for (let i = finals.length - 1; i >= 0; i--) if (similarity(finals[i].text, Q.keys[g]) >= 0.7) { cutAt = finals[i].t1; this.cutG = g; break; }
+        break; } }
     if (!res.unclear && tent.length) { const r = this._apply(tent, false, res.pos, this.preview, []); if (!r.unclear) this.previewPos = r.pos; }
     // تثبيت نهائي عند الوقفة أو عند طول الانتظار
     const last = this.pending[this.pending.length - 1];
@@ -143,7 +160,13 @@ export class Tracker {
       this._seal(paused ? this.pending.length : this.pending.length - KEEP);
       if (this.pending.length) { const r = this._apply(this.pending.map(w => w.text), true, this.pos, this.preview, this.previewExtras, this._soft(this.pending)); this.previewPos = r.pos; if (!r.unclear && tent.length) { const t = this._apply(tent, false, r.pos, this.preview, []); if (!t.unclear) this.previewPos = t.pos; } }
     }
-    return { located: true, unclear: this.unclear, jumped };
+    let softAt, softText;                                    // خاتمة آية ما زالت غير مثبّتة: نطلب من المحرّك تثبيتها أبكر
+    if (cutAt === undefined && !res.unclear && tentative.length) { const Q = this.Q, n = tentative.length;
+      for (let g = Math.min(Q.W - 1, this.previewPos); g >= this.pos && g > this.cutG; g--) if (Q.wordVerse[g] !== Q.wordVerse[g + 1]) {
+        for (let i = n - 1; i >= 0; i--) if ((g < this.previewPos || i === n - 1) && tentative[i].text === Q.keys[g]) { softAt   /* مطابقة تامة فقط: كلمة ممدودة عند الوقف تُسمع مبتورة أولاً («فاو» من «فاوي») وتثبيتها أبكر يعطي «مختلفة» كاذبة (قيس: 12 علامة في 612 مقطعاً) */ = tentative[i].t1; softText = tentative[i].text;
+          const e = this.tentSeen.get(g); this.tentSeen.set(g, { n: (e ? e.n : 0) + 1, at: now }); break; }
+        break; } }
+    return { located: true, unclear: this.unclear, jumped, cutAt, softAt, softText };
   }
   _seal(k) {
     const hyp = this.pending.slice(0, k).map(w => w.text);
