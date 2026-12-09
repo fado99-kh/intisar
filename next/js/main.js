@@ -7,6 +7,7 @@ import { renderHome, SECTIONS } from './home.js';
 import { renderSettings } from './settings.js';
 import { platform } from './platform.js';
 import { db } from './db.js';
+import { openMushaf, closeMushaf } from './mushaf.js';
 
 root.style.setProperty('--stars', `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><path fill="none" stroke="#000" d="M14 14h28v28H14zM28 8.2 47.8 28 28 47.8 8.2 28z"/></svg>')}")`);
 const TABS = [['home', 'الرئيسية', 'M4 11.5 12 4l8 7.5V20h-5v-5H9v5H4z'], ['read', 'المصحف', 'M12 6.5C9.5 4.8 6.5 4.6 3.5 5.5v13c3-.9 6-.7 8.5 1 2.5-1.7 5.5-1.9 8.5-1v-13c-3-.9-6-.7-8.5 1zM12 6.5v13'], ['hifz', 'الحفظ', 'M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3'], ['prayer', 'الصلاة', 'M4 20v-7.5a8 8 0 0 1 16 0V20M12 4.5V2.8M9 20v-4a3 3 0 0 1 6 0v4M2.5 20h19'], ['settings', 'المزيد', 'M5 12h.01M12 12h.01M19 12h.01']];
@@ -22,25 +23,27 @@ function section(host, id) {
     <div class="card soon"><b style="color:var(--text)">هذا القسم قيد البناء</b><p>يُضاف إلى المعاينة في مرحلته من الخطة.${old ? ' وهو يعمل الآن في النسخة الحالية.' : ''}</p>${old ? '<p style="margin-top:.9rem"><a class="btn gold" href="../">افتح النسخة الحالية</a></p>' : ''}</div>`;
   $('v-back').onclick = () => nav('home');
 }
-export function nav(name, opts = {}) {
+const MUSHAF = ['read', 'listen', 'hifz'];
+export async function nav(name, opts = {}) {
+  await closeMushaf();
   if (name === 'boot') return boot();
   const host = $('view'), from = opts.from;
-  const draw = () => { host.scrollTop = 0; current = name; setTab(name);
-    if (name === 'home') renderHome(host, nav, opts.first); else if (name === 'settings') renderSettings(host, nav, () => nav('settings', { quiet: true })); else section(host, name); };
+  const draw = () => { host.scrollTop = 0; host.classList.remove('bare'); current = name; setTab(name); $('tabs').classList.toggle('away', MUSHAF.includes(name));
+    if (name === 'home') renderHome(host, nav, opts.first); else if (MUSHAF.includes(name)) openMushaf(host, name, nav, opts); else if (name === 'settings') renderSettings(host, nav, () => nav('settings', { quiet: true })); else section(host, name); };
   if (opts.quiet || opts.first) return draw();
   if (from) from.style.viewTransitionName = 'hero';
   const t = vt(() => { if (from) from.style.viewTransitionName = ''; draw(); });
 }
 
 async function boot() {
-  $('tabs').classList.add('away'); $('view').innerHTML = '';
+  $('tabs').classList.add('away'); $('view').classList.remove('bare'); $('view').innerHTML = '';
   await profiles.load(); applyLook();
   setTimeout(() => $('splash').classList.add('out'), 1500);
   if (!profiles.list.length) await createProfile(true);
   else if (!profiles.me) await pickProfile();
   else if (profiles.settings.lockOnOpen) await unlock(profiles.me, false);
   applyLook(); platform.persist();
-  $('tabs').classList.remove('away'); nav('home', { first: true });
+  nav('home', { first: true });
 }
 window.__next = { profiles, nav, db, get view() { return current; } };
 const q = new URLSearchParams(location.search);

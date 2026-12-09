@@ -36,8 +36,10 @@ export function renderSettings(host, nav, redraw) {
     <h3>أفراد العائلة</h3>
     <div class="card group"><button class="row" id="s-switch"><div>تبديل المستخدم<small>${ar(profiles.list.length)} ${profiles.list.length === 1 ? 'ملف' : 'ملفات'} على هذا الجهاز</small></div></button>
       <button class="row" id="s-add">إضافة فرد جديد</button><button class="row" id="s-del" style="color:var(--bad)">حذف ملفي من هذا الجهاز</button></div>
+    <div class="card group"><button class="row" id="s-about">الخصوصية والمصادر</button></div>
     <p class="soon">انتصار · نسخة معاينة المرحلة الثانية${local ? ' · محلي' : ''}</p><input type="file" id="s-file" accept=".intisar,.json,application/json" hidden>`;
   stagger(host);
+  $('s-about').onclick = () => sheet(`<h3>الخصوصية والمصادر</h3><p class="muted"><b>الخصوصية:</b> صوتك يُحلَّل داخل هذا الجهاز ولا يُرسل إلى أي مكان، والتقدّم محفوظ على الجهاز فقط. التعرّف يعمل بلا إنترنت بعد أول فتح.</p><p class="muted" style="margin-top:.7rem"><b>المصادر:</b> نص المصحف وترتيب صفحاته وتوقيت التلاوات من Quran Foundation (Quran.com). التلاوات من QuranicAudio.com بأصوات قرّائها، للاستعمال الشخصي غير التجاري. خط المصحف: KFGQPC Uthmanic Script HAFS من مجمع الملك فهد لطباعة المصحف الشريف. نموذج التعرّف: quran-asr-small (ترخيص MIT). حساب أوقات الصلاة: adhan-js (ترخيص MIT). تطبيق عائلي غير تجاري.</p><div class="stack"><button class="btn gold wide" data-ok>تمّ</button></div>`, (b, close) => { b.querySelector('[data-ok]').onclick = () => close(); });
   $('s-name').onclick = async () => { const v = await promptSheet('الاسم', 'يظهر في التحية.', { value: me.name }); if (v) { await profiles.rename(v); toast('تم تغيير الاسم'); redraw(); } };
   $('s-pin').onclick = async () => { if (!(await unlock(me, true))) return document.getElementById('flow')?.remove(); const pin = await askNewPin(); if (pin) { await profiles.setPin(pin); toast('تم تغيير الرمز'); } };
   wireSeg('s-mode', async (v, e) => { await profiles.saveSettings({ mode: v }); applyLook({ x: e.clientX, y: e.clientY }); $('s-sw').innerHTML = swatches(); });

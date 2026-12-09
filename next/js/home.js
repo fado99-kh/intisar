@@ -41,7 +41,7 @@ export async function renderHome(host, nav, first) {
     const top = Object.entries(prog.mist || {}).map(([g, e]) => ({ g: +g, ...e })).sort((a, b) => b.c - a.c || a.t - b.t)[0];
     if (top) { const w = Q.verseOfWord(top.g), days = Math.floor((Date.now() - top.t) / 864e5);
       $('h-rev').innerHTML = `<div class="card rev"><div><b>مراجعة مقترحة</b><small>${Q.suras[w.s - 1].name} · الآية ${ar(w.a)} · ${days ? `آخر خطأ قبل ${ar(days)} يوم` : 'آخر خطأ اليوم'}</small></div><button class="btn gold press">ابدأ</button></div>`;
-      $('h-rev').querySelector('button').onclick = () => nav('hifz'); }
+      $('h-rev').querySelector('button').onclick = () => nav('hifz', { word: top.g }); }
   }).catch(() => { const aya = $('h-aya'); if (aya) { aya.classList.remove('skel'); aya.textContent = ''; } });
 }
 
