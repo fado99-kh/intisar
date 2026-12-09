@@ -2,178 +2,144 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#4B3B70">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#3A2B5C">
+<meta name="robots" content="noindex, nofollow, noarchive">
 <title>انتصار</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="انتصار">
-<link rel="preload" href="fonts/amiri-quran-arabic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/UthmanicHafs1Ver18.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 
-<!-- الرئيسية -->
-<section class="screen" data-screen="home">
-  <header class="home-head">
-    <p class="greet" id="greet">السلام عليكم</p>
-    <h1 class="brand">انتصار</h1>
-    <button class="icon-btn" data-go="settings" aria-label="الإعدادات">
-      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg>
+<!-- قفل الخصوصية -->
+<div class="lock" id="lock" hidden>
+  <img src="icons/icon-192.png" alt="" width="84" height="84">
+  <h1>انتصار</h1>
+  <p id="lock-msg">اكتبي رمز الدخول</p>
+  <div class="pin-dots" id="pin-dots"></div>
+  <div class="pin-pad" id="pin-pad"></div>
+</div>
+
+<!-- المصحف: الشاشة الرئيسية -->
+<main class="mushaf" id="mushaf">
+  <header class="top">
+    <button class="top-btn" id="btn-dash">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>
+      <span>تقدّمي</span>
+    </button>
+    <button class="where" id="btn-nav">
+      <b id="where-sura">الفاتحة</b>
+      <small id="where-meta">صفحة ١ · الجزء ١</small>
+    </button>
+    <button class="top-btn" id="btn-settings">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg>
+      <span>الإعدادات</span>
     </button>
   </header>
-  <div class="home-body">
-    <div class="streak" id="streak"></div>
-    <button class="resume" id="resume" hidden></button>
-    <button class="tile tile-main" data-go="pick" data-mode="recite">
-      <span class="tile-title">سمّعي</span>
-      <span class="tile-sub">اقرئي من حفظكِ وأنا أتابع معكِ</span>
-    </button>
-    <div class="tile-row">
-      <button class="tile" data-go="read">
-        <span class="tile-title">المصحف</span>
-        <span class="tile-sub">قراءة بخط كبير</span>
+
+  <div class="stage" id="stage">
+    <article class="page" id="page"></article>
+    <button class="turn turn-next" id="turn-next" aria-label="الصفحة التالية"></button>
+    <button class="turn turn-prev" id="turn-prev" aria-label="الصفحة السابقة"></button>
+  </div>
+
+  <footer class="dock" id="dock" data-mode="idle">
+    <div class="status-row">
+      <p class="status" id="status"></p>
+      <button class="chip chip-mistakes" id="mistakes-chip" hidden></button>
+    </div>
+
+    <!-- التسميع -->
+    <div class="dock-row" id="row-recite">
+      <button class="side" id="btn-hide" aria-pressed="false">
+        <svg class="i-eye" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/><path class="slash" d="M4 4l16 16"/></svg>
+        <span id="hide-label">إخفاء الآيات</span>
       </button>
-      <button class="tile" data-go="progress">
-        <span class="tile-title">تقدّمي</span>
-        <span class="tile-sub">ما سمّعتِه ومواضع المراجعة</span>
-      </button>
-    </div>
-  </div>
-</section>
-
-<!-- اختيار السورة -->
-<section class="screen" data-screen="pick" hidden>
-  <header class="bar">
-    <button class="back" data-back>رجوع</button>
-    <h2 id="pick-title">اختاري السورة</h2>
-  </header>
-  <div class="search"><input id="sura-search" type="search" placeholder="ابحثي باسم السورة أو رقمها" autocomplete="off"></div>
-  <ol class="sura-list" id="sura-list"></ol>
-</section>
-
-<!-- تحديد الآيات -->
-<section class="screen" data-screen="range" hidden>
-  <header class="bar">
-    <button class="back" data-back>رجوع</button>
-    <h2 id="range-title"></h2>
-  </header>
-  <div class="range-body">
-    <p class="lead" id="range-lead"></p>
-    <div class="stepper">
-      <span class="stepper-label">من الآية</span>
-      <button class="step" data-step="from" data-d="-1" aria-label="أقل">−</button>
-      <input id="from" inputmode="numeric" pattern="[0-9]*" aria-label="من الآية">
-      <button class="step" data-step="from" data-d="1" aria-label="أكثر">+</button>
-    </div>
-    <div class="stepper">
-      <span class="stepper-label">إلى الآية</span>
-      <button class="step" data-step="to" data-d="-1" aria-label="أقل">−</button>
-      <input id="to" inputmode="numeric" pattern="[0-9]*" aria-label="إلى الآية">
-      <button class="step" data-step="to" data-d="1" aria-label="أكثر">+</button>
-    </div>
-    <button class="link-btn" id="whole">السورة كاملة</button>
-    <button class="btn btn-primary btn-xl" id="start-recite">ابدئي التسميع</button>
-  </div>
-</section>
-
-<!-- التسميع -->
-<section class="screen" data-screen="recite" hidden>
-  <header class="bar">
-    <button class="back" id="recite-end">إنهاء</button>
-    <h2 id="recite-title"></h2>
-    <span class="count" id="recite-count"></span>
-  </header>
-  <div class="page-wrap" id="recite-scroll">
-    <div class="mushaf" id="recite-page"></div>
-  </div>
-  <footer class="dock">
-    <p class="status" id="status" aria-live="polite"></p>
-    <div class="dock-row">
-      <button class="btn btn-quiet" id="hint">ذكّريني</button>
-      <button class="mic" id="mic" aria-label="ابدئي التلاوة">
+      <button class="mic" id="mic" aria-label="ابدئي التسميع">
         <span class="mic-ring" id="mic-ring"></span>
-        <svg class="mic-icon" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
-        <svg class="pause-icon" viewBox="0 0 24 24" width="40" height="40" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>
+        <svg class="i-mic" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+        <svg class="i-pause" viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>
       </button>
-      <button class="btn btn-quiet" id="test-file" hidden>ملف صوتي</button>
-      <span class="dock-spacer" id="dock-spacer"></span>
+      <button class="side" id="btn-listen">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13v-1a8 8 0 0 1 16 0v1"/><rect x="3" y="13" width="4.5" height="7" rx="1.6"/><rect x="16.5" y="13" width="4.5" height="7" rx="1.6"/></svg>
+        <span>استماع</span>
+      </button>
+      <button class="side" id="btn-peek" hidden>
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z"/></svg>
+        <span>ذكّريني</span>
+      </button>
     </div>
-    <input type="file" id="file-input" accept="audio/*" hidden>
-  </footer>
-</section>
+    <button class="end-session" id="btn-end" hidden>إنهاء التسميع وعرض النتيجة</button>
 
-<!-- ملخص الجلسة -->
-<section class="screen" data-screen="summary" hidden>
-  <header class="bar"><h2>ملخص التسميع</h2></header>
-  <div class="summary-body" id="summary-body"></div>
-  <footer class="dock dock-col">
-    <button class="btn btn-primary btn-xl" id="again">أعيدي التسميع</button>
-    <button class="btn btn-quiet btn-xl" data-home>الرئيسية</button>
+    <!-- الاستماع -->
+    <div class="dock-row" id="row-listen" hidden>
+      <button class="side" id="pl-close"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span>إغلاق</span></button>
+      <button class="round" id="pl-prev" aria-label="الآية السابقة"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M17 6v12h-2V6zM13 12 5 18V6z"/></svg></button>
+      <button class="mic play" id="pl-play" aria-label="تشغيل">
+        <svg class="i-play" viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
+        <svg class="i-pause" viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>
+      </button>
+      <button class="round" id="pl-next" aria-label="الآية التالية"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M7 6v12h2V6zM11 12l8 6V6z"/></svg></button>
+      <button class="side" id="pl-opts"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4"/></svg><span>الخيارات</span></button>
+    </div>
+    <button class="chip chip-wide" id="pl-info" hidden></button>
   </footer>
-</section>
+</main>
 
-<!-- المصحف -->
-<section class="screen" data-screen="read" hidden>
-  <header class="bar">
-    <button class="back" data-back>رجوع</button>
-    <button class="sura-switch" id="read-pick"></button>
-    <div class="size">
-      <button class="step" id="size-down" aria-label="تصغير الخط">أ−</button>
-      <button class="step" id="size-up" aria-label="تكبير الخط">أ+</button>
-    </div>
-  </header>
-  <div class="page-wrap" id="read-scroll">
-    <div class="mushaf" id="read-page"></div>
-    <div class="read-nav">
-      <button class="btn btn-quiet" id="read-next">السورة التالية</button>
-      <button class="btn btn-quiet" id="read-prev">السورة السابقة</button>
-    </div>
+<!-- الفهرس -->
+<section class="overlay" id="nav" hidden>
+  <header class="bar"><button class="back" data-close>رجوع</button><h2>الفهرس</h2></header>
+  <div class="tabs" id="nav-tabs">
+    <button class="tab on" data-tab="suras">السور</button>
+    <button class="tab" data-tab="juz">الأجزاء</button>
+    <button class="tab" data-tab="pages">الصفحة</button>
   </div>
+  <div class="search" id="nav-search-wrap">
+    <input id="nav-search" type="search" placeholder="اسم السورة أو رقمها" autocomplete="off">
+    <button class="btn btn-quiet voice" id="voice-search">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+      <span>ابحثي بصوتكِ عن آية</span>
+    </button>
+  </div>
+  <div class="list-wrap" id="nav-body"></div>
 </section>
 
-<!-- التقدّم -->
-<section class="screen" data-screen="progress" hidden>
-  <header class="bar">
-    <button class="back" data-back>رجوع</button>
-    <h2>تقدّمي</h2>
-  </header>
-  <div class="progress-body" id="progress-body"></div>
+<!-- تقدّمي -->
+<section class="overlay" id="dash" hidden>
+  <header class="bar"><button class="back" data-close>رجوع</button><h2>تقدّمي</h2></header>
+  <div class="tabs" id="dash-tabs">
+    <button class="tab on" data-tab="today">اليوم</button>
+    <button class="tab" data-tab="sessions">الجلسات</button>
+    <button class="tab" data-tab="mistakes">الأخطاء</button>
+    <button class="tab" data-tab="hifz">الحفظ</button>
+  </div>
+  <div class="list-wrap" id="dash-body"></div>
 </section>
 
 <!-- الإعدادات -->
-<section class="screen" data-screen="settings" hidden>
-  <header class="bar">
-    <button class="back" data-back>رجوع</button>
-    <h2>الإعدادات</h2>
-  </header>
-  <div class="settings-body">
-    <fieldset class="opt">
-      <legend>طريقة الاستماع</legend>
-      <label><input type="radio" name="engine" value="local"><span><b>داخل الجهاز</b><small>صوتكِ لا يخرج من الهاتف. مدرَّب على تلاوة القرآن.</small></span></label>
-      <label><input type="radio" name="engine" value="web"><span><b>خدمة المتصفح</b><small>أسرع على بعض الهواتف، تحتاج إنترنت، والصوت يُرسل لخدمة المتصفح.</small></span></label>
-    </fieldset>
-    <label class="check"><input type="checkbox" id="test-mode"><span>إظهار زر «ملف صوتي» للتجربة</span></label>
-    <button class="btn btn-quiet" id="wipe">مسح سجل التقدّم</button>
-    <div class="about">
-      <p>نص القرآن الكريم من <a href="https://tanzil.net" target="_blank" rel="noopener">مشروع تنزيل (tanzil.net)</a> بالرسم العثماني، دون أي تعديل.</p>
-      <p>الاستماع بنموذج مفتوح المصدر (whisper-base-ar-quran، رخصة Apache-2.0). الخط: Amiri Quran.</p>
-      <p>التعرّف الآلي قد يخطئ؛ الحَكَم الأخير هو المصحف وحفظكِ.</p>
-    </div>
-  </div>
+<section class="overlay" id="settings" hidden>
+  <header class="bar"><button class="back" data-close>رجوع</button><h2>الإعدادات</h2></header>
+  <div class="list-wrap" id="settings-body"></div>
 </section>
 
-<!-- تجهيز السمع -->
-<div class="overlay" id="loading" hidden>
-  <div class="overlay-card">
-    <p class="overlay-title">أجهّز السمع…</p>
-    <div class="bar-track"><div class="bar-fill" id="load-fill"></div></div>
-    <p class="overlay-sub" id="load-sub">أول مرة فقط، قد يأخذ دقيقة.</p>
+<!-- ورقة سفلية عامة -->
+<div class="scrim" id="scrim" hidden></div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true"><div class="grab"></div><div id="sheet-body"></div></div>
+
+<div class="loading" id="loading" hidden>
+  <div class="loading-box">
+    <p id="loading-title">أجهّز السمع…</p>
+    <div class="load-track"><div class="load-fill" id="load-fill"></div></div>
+    <small id="loading-sub">أول مرة فقط، ثم يعمل دون إنترنت</small>
   </div>
 </div>
-<div class="toast" id="toast" hidden></div>
+<div class="toast" id="toast" hidden role="status"></div>
+<input type="file" id="file-input" accept="audio/*" hidden>
 
 <script type="module" src="js/app.js"></script>
 </body>

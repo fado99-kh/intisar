@@ -1,14 +1,14 @@
-// يحفظ التطبيق والنموذج على الجهاز ليعمل بلا إنترنت بعد أول فتح
-const CACHE = 'wird-ummi-v1';
+// يحفظ التطبيق والنموذج والمصحف على الجهاز ليعمل بلا إنترنت بعد أول فتح. (التلاوات المنزّلة في مخزن مستقل لا يُمسح عند التحديث)
+const CACHE = 'intisar-v3', KEEP = ['intisar-audio-v1'];
 self.addEventListener('install', () => { self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+  for (const k of await caches.keys()) if (k !== CACHE && !KEEP.includes(k)) await caches.delete(k);
   await self.clients.claim();
 })()));
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/test-audio/')) return;
-  const heavy = /\/(models|vendor|fonts|icons)\//.test(url.pathname);
+  const heavy = /\/(models|vendor|fonts|icons|data\/timing)\//.test(url.pathname) && !url.pathname.endsWith('index.json');
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(e.request, { ignoreSearch: true });

@@ -1,446 +1,370 @@
-// انتصار — الواجهة والتنقّل وربط المايك بالتعرّف والمطابقة
-import { ReciteSession } from './session.js';
-import { Segmenter } from './vad.js';
-import { store } from './store.js';
+// انتصار — المصحف بالصفحات، التسميع المباشر، والربط بين الأجزاء
+import { buildQuran } from './quran.js';
+import { Tracker } from './tracker.js';
+import { store, dayKey } from './store.js';
+import { Player } from './player.js';
+import { initPanels } from './panels.js';
 
 const $ = id => document.getElementById(id);
-const ar = n => Number(n).toLocaleString('ar-EG', { useGrouping: false });
-const ayat = n => `${ar(n)} ${n === 1 ? 'آية' : n === 2 ? 'آيتان' : n % 100 >= 3 && n % 100 <= 10 ? 'آيات' : 'آية'}`.replace(/^١ آية$/, 'آية واحدة').replace(/^٢ آيتان$/, 'آيتان');
-const streakText = n => n === 1 ? 'يوم واحد' : n === 2 ? 'يومان متتاليان' : n <= 10 ? 'أيام متتالية' : 'يوماً متتالياً';
-const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-let Q = null;                       // بيانات القرآن
-const sura = n => Q.suras[n - 1];
-store.load();
+export const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+export const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const plural = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : (n % 100 >= 3 && n % 100 <= 10) ? `${ar(n)} ${few}` : `${ar(n)} ${many}`;
+export const nAyat = n => plural(n, 'آية واحدة', 'آيتان', 'آيات', 'آية');
+export const nWords = n => plural(n, 'كلمة واحدة', 'كلمتان', 'كلمات', 'كلمة');
+export const nTimes = n => plural(n, 'مرة واحدة', 'مرتان', 'مرات', 'مرة');
 
-/* ---------- التنقّل ---------- */
-const screens = Object.fromEntries([...document.querySelectorAll('.screen')].map(s => [s.dataset.screen, s]));
-let current = 'home';
-const stack = [];
-function show(name, { back = false, push = true } = {}) {
-  if (name === current) return;
-  screens[current].hidden = true;
-  const el = screens[name];
-  el.hidden = false; el.classList.remove('enter', 'enter-back');
-  void el.offsetWidth; el.classList.add(back ? 'enter-back' : 'enter');
-  if (push && !back) { stack.push(current); history.pushState({ name }, ''); }
-  current = name;
-  onShow[name]?.();
-}
-function goBack() { if (stack.length) history.back(); else show('home', { back: true, push: false }); }
-addEventListener('popstate', () => {
-  if (current === 'recite' && active) { history.pushState({ name: 'recite' }, ''); return endSession(); }
-  const prev = stack.pop() || 'home';
-  show(prev, { back: true, push: false });
-});
-function goHome() { stack.length = 0; show('home', { back: true, push: false }); }
-document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-back],[data-home]');
-  if (!t) return;
-  if (t.dataset.back !== undefined) return goBack();
-  if (t.dataset.home !== undefined) return goHome();
-  if (t.dataset.mode) pickMode = t.dataset.mode;
-  show(t.dataset.go);
-});
+export const app = { Q: null, page: 1, tracker: null, session: null, cursor: null, player: null };
+let Q, tracker;
 
+/* ---------- تنبيه وورقة سفلية ---------- */
 let toastTimer;
-function toast(msg) {
-  const t = $('toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
+export function toast(msg, ms = 3200) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms); }
+let sheetClose = null;
+export function openSheet(html, onClose) {
+  $('sheet-body').innerHTML = html; $('sheet').classList.remove('out'); $('sheet').hidden = false; $('scrim').hidden = false; $('sheet').scrollTop = 0; sheetClose = onClose || null;
+  return $('sheet-body');
 }
+export function closeSheet() {
+  if ($('sheet').hidden) return; const cb = sheetClose; sheetClose = null;
+  $('sheet').classList.add('out'); setTimeout(() => { $('sheet').hidden = true; $('scrim').hidden = true; $('sheet').classList.remove('out'); }, 190);
+  cb && cb();
+}
+$('scrim').onclick = closeSheet;
+export function openOverlay(id) { const el = $(id); el.classList.remove('out'); el.hidden = false; history.pushState({ overlay: id }, ''); }
+export function closeOverlay(id, viaHistory) { const el = $(id); if (el.hidden) return; el.classList.add('out'); setTimeout(() => { el.hidden = true; el.classList.remove('out'); }, 190); if (!viaHistory) history.back(); }
+addEventListener('popstate', () => { if (!$('sheet').hidden) closeSheet(); document.querySelectorAll('.overlay:not([hidden])').forEach(o => closeOverlay(o.id, true)); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-close]'); if (b) closeOverlay(b.closest('.overlay').id); });
 
-/* ---------- الرئيسية ---------- */
-const DAYS = ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'];
-function weekDots() {
-  return `<div class="week">${store.week().map((d, i) => `<span class="day${d.done ? ' done' : ''}${i === 6 ? ' today' : ''}">${DAYS[d.date.getDay()]}</span>`).join('')}</div>`;
+/* ---------- رسم الصفحة ---------- */
+const pageEl = $('page'); let wordEls = new Map(), measureCtx = null; const widthCache = new Map();
+const BASMALA = () => Q.verses[0][2].join(' ');
+function lineWidths(p) {
+  if (widthCache.has(p)) return widthCache.get(p);
+  measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = '100px Hafs';
+  const out = Q.pages[p - 1].map(l => {
+    if (!l || typeof l[0] !== 'number') return 0;
+    let w = 0, n = 0; for (let f = l[0]; f <= l[1]; f++) { w += measureCtx.measureText(Q.text[f] ?? ar(Q.verses[Q.flatVerse[f]][1])).width + 8; n++; }
+    return w + (n - 1) * 20;
+  });
+  widthCache.set(p, out); return out;
 }
-const onShow = {
-  home() {
-    const h = new Date().getHours();
-    $('greet').textContent = h < 12 ? 'صباح الخير يا أمي' : h < 18 ? 'السلام عليكم يا أمي' : 'مساء الخير يا أمي';
-    const n = store.streak();
-    $('streak').innerHTML = `<p class="streak-text">${n ? `${n > 2 ? `<b>${ar(n)}</b>` : ''}${streakText(n)}` : 'ابدئي وِرد اليوم'}</p>${weekDots()}`;
-    const r = store.data.resume, b = $('resume');
-    b.hidden = !r;
-    if (r) b.innerHTML = `أكملي من حيث توقفتِ<small>سورة ${sura(r.sura).name}، من الآية ${ar(r.from)}</small>`;
-  },
-  pick() { $('pick-title').textContent = pickMode === 'recite' ? 'أي سورة تسمّعين؟' : 'اختاري السورة'; $('sura-search').value = ''; renderSuraList(''); },
-  read() { renderReader(); },
-  progress() { renderProgress(); },
-  settings() {
-    document.querySelectorAll('input[name=engine]').forEach(r => { r.checked = r.value === store.data.settings.engine; });
-    $('test-mode').checked = store.data.settings.test;
-  },
-};
-$('resume').onclick = () => { const r = store.data.resume; startRecite(r.sura, r.from, r.to); };
+function fit() {
+  if (store.data.settings.layout === 'flow') { pageEl.style.removeProperty('--fs'); return; }
+  const w = lineWidths(app.page), max = Math.max(...w), n = Q.pages[app.page - 1].length;
+  const cs = getComputedStyle(pageEl), iw = pageEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), ih = pageEl.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const fs = Math.min(iw / max * 100, ih / (Math.max(n, 9) * 1.78), 46);
+  pageEl.style.setProperty('--fs', fs.toFixed(2) + 'px');
+}
+export function renderPage(dir) {
+  const p = app.page, lines = Q.pages[p - 1], flow = store.data.settings.layout === 'flow';
+  const w = lineWidths(p), sorted = w.filter(Boolean).sort((a, b) => a - b), median = sorted[sorted.length >> 1] || 1;
+  let h = '';
+  lines.forEach((l, i) => {
+    if (!l) return;
+    if (l[0] === 's') { h += `<div class="line head">سورة ${Q.suras[l[1] - 1].name}</div>`; return; }
+    if (l[0] === 'b') { h += `<div class="line basmala">${BASMALA()}</div>`; return; }
+    const center = !flow && (p <= 2 || w[i] < median * 0.84);
+    h += `<div class="line${center ? ' center' : ''}">`;
+    for (let f = l[0]; f <= l[1]; f++) {
+      const g = Q.flatWord[f];
+      h += g >= 0 ? `<span class="w" data-g="${g}">${Q.text[f]}</span>` : `<span class="e" data-v="${Q.flatVerse[f]}">${ar(Q.verses[Q.flatVerse[f]][1])}</span>`;
+      if (flow) h += ' ';
+    }
+    h += '</div>';
+  });
+  pageEl.innerHTML = h; pageEl.classList.toggle('flow', flow); pageEl.classList.toggle('few', !flow && lines.length < 12);
+  document.documentElement.style.setProperty('--qsize', store.data.settings.size + 'px');
+  wordEls = new Map(); pageEl.querySelectorAll('.w').forEach(el => wordEls.set(+el.dataset.g, el));
+  if (dir) { pageEl.classList.remove('turn-fwd', 'turn-back'); void pageEl.offsetWidth; pageEl.classList.add(dir > 0 ? 'turn-fwd' : 'turn-back'); }
+  if (flow) pageEl.scrollTop = 0;
+  fit(); paint(); header();
+  store.data.last.page = p; clearTimeout(renderPage.t); renderPage.t = setTimeout(() => store.save(), 800);
+}
+function header() {
+  // السورة في العنوان: سورة الكلمة التي انتقلنا إليها إن كانت في هذه الصفحة (صفحة ٤٤٠ فيها آخر فاطر وأول يس)، وإلا أول سورة في الصفحة
+  const p = app.page, first = Q.pageFirst[p - 1], f = app.focus, s = f != null && Q.pageOfWord(f) === p ? Q.verses[Q.wordVerse[f]][0] : Q.suraOfPage(p);
+  $('where-sura').textContent = `سورة ${Q.suras[s - 1].name}`;
+  $('where-meta').textContent = `صفحة ${ar(p)} · الجزء ${ar(Q.juzOfFlat(first))}`;
+}
+export function goto(p, dir) { p = Math.max(1, Math.min(604, p)); if (p === app.page && dir !== 0) return; const d = dir ?? (p > app.page ? 1 : -1); app.page = p; if (app.focus != null && Q.pageOfWord(app.focus) !== p) app.focus = null; renderPage(d); }
+export function gotoWord(g, flash) { const p = Q.pageOfWord(g); app.focus = g; if (p !== app.page) goto(p); else header(); if (flash) { const el = wordEls.get(g); el?.scrollIntoView?.({ block: 'center' }); } }
 
-/* ---------- اختيار السورة والآيات ---------- */
-let pickMode = 'recite';
-const plain = s => s.replace(/[ً-ٰٟ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
-function renderSuraList(q) {
-  q = plain(q.trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
-  $('sura-list').innerHTML = Q.suras
-    .filter(s => !q || plain(s.name).includes(q) || String(s.n) === q)
-    .map(s => `<li><button data-sura="${s.n}"><span class="num">${ar(s.n)}</span><span class="sura-name">${s.name}</span><span class="sura-meta">${ayat(s.ayahs.length)}</span></button></li>`).join('')
-    || '<li class="empty">لا توجد سورة بهذا الاسم</li>';
-}
-$('sura-search').oninput = e => renderSuraList(e.target.value);
-$('sura-list').onclick = e => {
-  const b = e.target.closest('[data-sura]'); if (!b) return;
-  const n = +b.dataset.sura;
-  if (pickMode === 'read') { store.data.read = { sura: n, top: 0 }; store.save(); stack.pop(); history.back(); return; }
-  range.sura = n; range.from = 1; range.to = sura(n).ayahs.length;
-  show('range'); renderRange();
-};
-const range = { sura: 1, from: 1, to: 7 };
-function renderRange() {
-  const s = sura(range.sura), max = s.ayahs.length;
-  range.from = Math.min(Math.max(1, range.from || 1), max);
-  range.to = Math.min(Math.max(range.from, range.to || max), max);
-  $('range-title').textContent = `سورة ${s.name}`;
-  $('range-lead').textContent = `عدد آياتها ${ar(max)}. اختاري ما تريدين تسميعه.`;
-  $('from').value = range.from; $('to').value = range.to;
-}
-document.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { range[b.dataset.step] += +b.dataset.d; if (b.dataset.step === 'from' && range.to < range.from) range.to = range.from; renderRange(); });
-for (const k of ['from', 'to']) $(k).onchange = e => { range[k] = parseInt(e.target.value.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), 10) || 1; renderRange(); };
-$('whole').onclick = () => { range.from = 1; range.to = sura(range.sura).ayahs.length; renderRange(); };
-$('start-recite').onclick = () => startRecite(range.sura, range.from, range.to);
-
-/* ---------- رسم صفحة المصحف ---------- */
-const ayaEnd = a => `<span class="aya-end">۝${ar(a)}</span> `;
-function pageHTML(s, from, to, hidden) {
-  let h = `<div class="sura-head">سورة ${s.name}</div>`;
-  if (from === 1 && s.n !== 1 && s.n !== 9) h += `<div class="basmala">${Q.bismillah}</div>`;
-  let i = 0;
-  for (let a = from; a <= to; a++) {
-    const ws = s.ayahs[a - 1][0];
-    ws.forEach((text, k) => {
-      const span = `<span class="w${hidden ? ' hidden' : ''}" data-i="${i++}">${text}</span>`;
-      h += k === ws.length - 1 ? `<span class="nb">${span} ${ayaEnd(a)}</span>` : span + ' ';   // رقم الآية لا ينفصل عن آخر كلمة
-    });
+// ألوان الكلمات حسب حالة الجلسة والسجل والاستماع
+let lastStatus = new Map();
+export function paint() {
+  const s = app.session, hide = store.data.settings.hide, heat = store.data.settings.heat;
+  pageEl.classList.toggle('session', !!s && !hide); pageEl.classList.toggle('hide', hide); pageEl.classList.toggle('heat', heat && !s);
+  const head = s ? tracker.head : -1, extraAt = new Set();
+  if (s) { for (const e of tracker.extras) extraAt.add(e.at); for (const e of tracker.previewExtras) extraAt.add(e.at); }
+  const pl = app.player?.state;
+  for (const [g, el] of wordEls) {
+    let c = 'w';
+    if (s) {
+      const st = tracker.get(g);
+      if (st) { c += ' ' + st.status; if (st.fixed) c += ' fixed'; if (st.status === 'ok' && lastStatus.get(g) !== 'ok' && s.live) c += ' pop'; lastStatus.set(g, st.status); } else lastStatus.delete(g);
+      if (extraAt.has(g)) c += ' extra';
+      if (g === head && (s.live || hide)) c += ' cur';
+    } else {
+      if (heat) { const h = store.heat(g); if (h) c += ' h' + h; }
+      if (hide && app.cursor === g) c += ' cur';
+      else if (app.cursor === g) c += ' start-mark';
+    }
+    if (pl && pl.vi === Q.wordVerse[g]) { c += ' aya-play'; if (pl.g === g) c += ' word-play'; }
+    if (el.className !== c) el.className = c;
   }
-  return h;
+  if (!s) lastStatus = new Map();
+  if (store.data.settings.layout === 'flow' && s?.live) wordEls.get(head)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 
-/* ---------- التعرّف: داخل الجهاز ---------- */
+/* ---------- تقليب الصفحات ---------- */
+$('turn-next').onclick = () => goto(app.page + 1); $('turn-prev').onclick = () => goto(app.page - 1);
+addEventListener('keydown', e => { if (!$('sheet').hidden || document.querySelector('.overlay:not([hidden])') || e.target.tagName === 'INPUT') return; if (e.key === 'ArrowLeft') goto(app.page + 1); if (e.key === 'ArrowRight') goto(app.page - 1); });
+{ let sx = 0, sy = 0, st = 0, on = false; const stage = $('stage');
+  stage.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; st = Date.now(); on = true; });
+  stage.addEventListener('pointerup', e => { if (!on) return; on = false; const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - st < 700) { swiped = Date.now(); goto(app.page + (dx > 0 ? 1 : -1)); } });
+  stage.addEventListener('pointercancel', () => { on = false; }); }
+let swiped = 0;
+addEventListener('resize', () => { fit(); });
+
+/* ---------- السمع: العامل والمايك ---------- */
 const asr = {
-  worker: null, ready: false, loading: null, busy: false, seq: 0, pending: new Map(),
+  worker: null, ready: false, loading: null, onWords: null, threads: 1,
   load() {
-    if (this.ready) return Promise.resolve();
-    if (this.loading) return this.loading;
+    if (this.ready) return Promise.resolve(); if (this.loading) return this.loading;
     $('loading').hidden = false; $('load-fill').style.transform = 'scaleX(0)';
     this.loading = new Promise((resolve, reject) => {
       this.worker = new Worker(new URL('./asr-worker.js', import.meta.url), { type: 'module' });
-      this.worker.onmessage = e => {
-        const m = e.data;
+      this.worker.onmessage = e => { const m = e.data;
         if (m.type === 'progress') $('load-fill').style.transform = `scaleX(${m.value})`;
-        else if (m.type === 'ready') { this.ready = true; $('loading').hidden = true; resolve(); }
-        else if (m.type === 'result') { this.pending.get(m.id)?.resolve(m); this.pending.delete(m.id); }
-        else if (m.type === 'error') {
-          if (m.id == null) { $('loading').hidden = true; this.loading = null; reject(new Error(m.message)); }
-          else { this.pending.get(m.id)?.reject(new Error(m.message)); this.pending.delete(m.id); }
-        }
-      };
-      this.worker.onerror = e => { $('loading').hidden = true; this.loading = null; reject(new Error(e.message || 'تعذّر تشغيل السمع')); };
+        else if (m.type === 'ready') { this.ready = true; this.threads = m.threads; $('loading').hidden = true; resolve(); }
+        else if (m.type === 'words') this.onWords?.(m);
+        else if (m.type === 'error') { console.error('asr', m.message); if (!this.ready) { $('loading').hidden = true; this.loading = null; reject(new Error(m.message)); } } };
+      this.worker.onerror = e => { $('loading').hidden = true; this.loading = null; reject(new Error(e.message || 'worker')); };
       this.worker.postMessage({ type: 'load' });
     });
     return this.loading;
   },
-  transcribe(audio) {
-    const id = ++this.seq;
-    return new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); this.worker.postMessage({ type: 'transcribe', id, audio }); });
+  post(m, transfer) { this.worker.postMessage(m, transfer || []); },
+};
+function resampler(from) {            // إلى 16k بالاستيفاء الخطي
+  if (from === 16000) return x => x; const ratio = from / 16000; let pos = 0, last = 0;
+  return x => { const out = new Float32Array(Math.ceil((x.length - pos) / ratio)); let n = 0;
+    for (; pos < x.length; pos += ratio) { const i = Math.floor(pos), a = i === 0 ? last : x[i - 1], b = x[i]; out[n++] = pos < 1 && i === 0 ? b : a + (b - a) * (pos - i + (i === 0 ? 0 : 0)); }
+    pos -= x.length; last = x[x.length - 1]; return out.subarray(0, n); };
+}
+const mic = {
+  ctx: null, stream: null, node: null, lock: null,
+  async start() {
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+    try { this.ctx = new AudioContext({ sampleRate: 16000 }); } catch { this.ctx = new AudioContext(); }
+    await this.ctx.audioWorklet.addModule(new URL('./pcm-worklet.js', import.meta.url));
+    const src = this.ctx.createMediaStreamSource(this.stream); this.node = new AudioWorkletNode(this.ctx, 'pcm');
+    const rs = resampler(this.ctx.sampleRate);
+    this.node.port.onmessage = e => { const x = rs(e.data); let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i];
+      $('mic-ring').style.transform = `scale(${1 + Math.min(.4, Math.sqrt(s / x.length) * 7)})`;
+      const c = x.slice(); asr.post({ type: 'audio', samples: c }, [c.buffer]); };
+    src.connect(this.node);
+    try { this.lock = await navigator.wakeLock?.request('screen'); } catch { /* غير مدعوم */ }
   },
+  stop() { this.node?.disconnect(); this.stream?.getTracks().forEach(t => t.stop()); this.ctx?.close(); this.lock?.release?.(); this.ctx = this.stream = this.node = this.lock = null; $('mic-ring').style.transform = ''; },
 };
 
 /* ---------- جلسة التسميع ---------- */
-let active = null;   // { session, els, listening, queue, ... }
 const STATUS = {
-  idle: 'اضغطي الزر وابدئي التلاوة',
-  listening: 'أسمعكِ… اقرئي على مهلكِ',
-  paused: 'توقّف مؤقت. اضغطي الزر لتكملي',
-  unclear: 'لم أسمع بوضوح، أعيدي من فضلكِ',
-  checking: 'لحظة، أراجع ما قرأتِ…',
+  idle: 'اضغطي الميكروفون واقرئي من أي موضع', idleHide: 'الآيات مخفية. اضغطي الميكروفون وسمّعي من حفظكِ',
+  listening: 'أسمعكِ…', locating: 'أسمعكِ… أبحث عن موضع التلاوة', unclear: 'لم أسمع بوضوح، أعيدي من فضلكِ', paused: 'توقّف مؤقت', checking: 'لحظة…', search: 'اقرئي الآية التي تبحثين عنها…',
 };
-function setStatus(key, warn = false) { const s = $('status'); s.textContent = STATUS[key] || key; s.classList.toggle('warn', warn); }
-
-async function startRecite(n, from, to) {
-  const s = sura(n);
-  const session = new ReciteSession(s, from, to);
-  $('recite-title').textContent = `سورة ${s.name}${from === 1 && to === s.ayahs.length ? '' : ` (${ar(from)}–${ar(to)})`}`;
-  $('recite-page').innerHTML = pageHTML(s, from, to, true);
-  active = { session, els: [...$('recite-page').querySelectorAll('.w')], listening: false, queue: Promise.resolve(), queued: 0, segId: 0, interimBusy: false, lastInterimMs: 0, n, from, to };
-  $('test-file').hidden = !store.data.settings.test; $('dock-spacer').hidden = store.data.settings.test;
-  $('mic').classList.remove('on'); $('hint').disabled = false;
-  setStatus('idle'); paint([]);
-  show('recite');
-  $('recite-scroll').scrollTop = 0;
-  if (store.data.settings.engine === 'local') {
-    try { await asr.load(); } catch (err) { console.error(err); toast('تعذّر تجهيز السمع داخل الجهاز. جرّبي «خدمة المتصفح» من الإعدادات.'); }
-  }
+function setStatus(key, cls = '') { const s = $('status'); s.textContent = STATUS[key] ?? key; s.className = 'status ' + cls; }
+function idleStatus() { setStatus(store.data.settings.hide ? 'idleHide' : 'idle'); }
+function mistakeCount() { if (!app.session) return 0; let n = tracker.extras.length + tracker.previewExtras.length; const seen = new Set(); for (const m of [tracker.sealed, tracker.preview]) for (const [g, s] of m) if (!seen.has(g) && s.status !== 'ok') { seen.add(g); n++; } return n; }
+function updateDock() {
+  const s = app.session, live = !!s?.live, listen = $('dock').dataset.mode === 'listen';
+  $('row-recite').hidden = listen; $('row-listen').hidden = !listen; $('pl-info').hidden = !listen;
+  $('mic').classList.toggle('on', live); $('mic').setAttribute('aria-label', live ? 'توقّف مؤقت' : 'ابدئي التسميع');
+  $('btn-listen').hidden = !!s; $('btn-peek').hidden = !s;
+  $('btn-end').hidden = listen || !s || live;
+  const chip = $('mistakes-chip'); chip.hidden = !s || listen;
+  if (s) { const n = mistakeCount(); chip.textContent = n ? `الأخطاء: ${ar(n)}` : 'لا أخطاء'; chip.classList.toggle('none', !n); }
+  $('btn-hide').setAttribute('aria-pressed', store.data.settings.hide); $('hide-label').textContent = store.data.settings.hide ? 'إظهار الآيات' : 'إخفاء الآيات';
 }
-
-// تحديث الكلمات التي تغيّرت + مؤشر الكلمة التالية
-function paint(changed) {
-  const { session, els } = active;
-  for (const i of changed) {
-    const w = session.words[i], el = els[i];
-    const was = el.className;
-    el.className = `w ${w.status}${w.fixed ? ' fixed' : ''}`;
-    if (w.status === 'ok' && was.includes('hidden')) el.classList.add('pop');
-    if (w.heard) el.title = `سُمعت: ${w.heard}`;
-  }
-  els.forEach((el, i) => { if (session.words[i].status === 'hidden') el.className = 'w hidden'; });
-  const next = els[session.pos];
-  if (next) { next.classList.add('next'); next.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
-  $('recite-count').textContent = `${ar(session.pos)} / ${ar(session.words.length)}`;
+function onWords(m) {
+  const s = app.session; if (!s) return;
+  if (s.search) return searchWords(m);
+  const r = tracker.feed(m.final, m.tentative, m.now + (m.end ? 5 : 0), m.held);
+  if (m.end) { tracker.finish(); s.stopping?.(); }
+  if (s.live) { if (!r.located) setStatus(r.unclear ? 'unclear' : 'locating', r.unclear ? 'warn' : 'live'); else setStatus(r.unclear ? 'unclear' : 'listening', r.unclear ? 'warn' : 'live'); }
+  if (tracker.located) { const head = Math.min(tracker.head, Q.W - 1), p = Q.pageOfWord(head); if (p !== app.page && (s.live || m.end)) { goto(p); updateDock(); return; } }
+  paint(); updateDock();
+  if (m.ms && window.__intisar) window.__intisar.lastMs = m.ms, window.__intisar.lastWin = m.win;
 }
-
-function applyText(text, final) {
-  if (!active) return;
-  const r = active.session.apply(text, final);
-  paint(r.changed.length || final ? active.session.words.map((_, i) => i) : []);
-  if (final) {
-    if (r.unclear) setStatus('unclear', true);
-    else if (active.listening) setStatus('listening');
-    if (active.session.done) setTimeout(() => active && active.session.done && endSession(), 900);
-  }
+function ensureSession() {
+  if (app.session) return;
+  const start = app.cursor ?? Q.firstWordOfPage(app.page);
+  tracker.reset(start); app.session = { live: false, hidden: store.data.settings.hide, startPage: app.page }; lastStatus = new Map();
 }
-
-// مقطع مكتمل: نعالجه بالدور
-function enqueueFinal(audio) {
-  const a = active; a.segId++; a.queued++;
-  a.queue = a.queue.then(async () => {
-    try { const r = await asr.transcribe(audio); if (active === a) applyText(r.text, true); }
-    catch (err) { console.error(err); }
-    a.queued--;
-  });
-  return a.queue;
-}
-// نتيجة مؤقتة أثناء الكلام حين يكون العامل فارغاً
-async function maybeInterim() {
-  const a = active;
-  if (!a || !a.listening || a.interimBusy || a.queued || !mic.seg) return;
-  const ms = mic.seg.openMs();
-  if (ms < 1400 || ms - a.lastInterimMs < 900) return;
-  const audio = mic.seg.open(); if (!audio) return;
-  a.interimBusy = true; a.lastInterimMs = ms; const seg = a.segId;
-  try { const r = await asr.transcribe(audio); if (active === a && a.segId === seg && !a.queued) applyText(r.text, false); }
-  catch { /* نتجاهل */ }
-  a.interimBusy = false;
-}
-
-/* ---------- المايك ---------- */
-const mic = {
-  ctx: null, stream: null, node: null, seg: null, timer: null, lock: null,
-  async start() {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
-    this.ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-    await this.ctx.audioWorklet.addModule(new URL('./pcm-worklet.js', import.meta.url));
-    const src = this.ctx.createMediaStreamSource(this.stream);
-    this.node = new AudioWorkletNode(this.ctx, 'pcm');
-    this.seg = new Segmenter({ onSegment: a => { active.lastInterimMs = 0; setStatus('checking'); enqueueFinal(a); } });
-    const ratio = this.ctx.sampleRate / 16000;      // بعض المتصفحات لا تلتزم بـ 16k
-    this.node.port.onmessage = e => {
-      const x = ratio === 1 ? e.data : downsample(e.data, ratio);
-      this.seg.push(x);
-      $('mic-ring').style.transform = `scale(${1 + Math.min(.35, this.seg.level * 6)})`;
-    };
-    src.connect(this.node);
-    this.timer = setInterval(maybeInterim, 300);
-    try { this.lock = await navigator.wakeLock?.request('screen'); } catch { /* غير مدعوم */ }
-  },
-  stop() {
-    clearInterval(this.timer);
-    this.seg?.flush();
-    this.node?.disconnect(); this.stream?.getTracks().forEach(t => t.stop()); this.ctx?.close();
-    this.lock?.release?.();
-    this.ctx = this.stream = this.node = this.lock = null;
-    $('mic-ring').style.transform = '';
-  },
-};
-function downsample(x, ratio) {
-  const out = new Float32Array(Math.floor(x.length / ratio));
-  for (let i = 0; i < out.length; i++) out[i] = x[Math.floor(i * ratio)];
-  return out;
-}
-
-/* ---------- بديل: خدمة المتصفح (Web Speech) ---------- */
-const web = {
-  rec: null,
-  start() {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) throw new Error('nosr');
-    const rec = this.rec = new SR();
-    rec.lang = 'ar-SA'; rec.continuous = true; rec.interimResults = true;
-    rec.onresult = e => {
-      for (let i = e.resultIndex; i < e.results.length; i++) applyText(e.results[i][0].transcript, e.results[i].isFinal);
-    };
-    rec.onend = () => { if (active?.listening && this.rec === rec) try { rec.start(); } catch { /* يعيد المحاولة */ } };
-    rec.onerror = e => { if (e.error === 'not-allowed') { toast('اسمحي للتطبيق باستعمال الميكروفون'); pauseListening(); } };
-    rec.start();
-  },
-  stop() { const r = this.rec; this.rec = null; try { r?.stop(); } catch { /* */ } },
-};
-
 async function startListening() {
-  const a = active; if (!a || a.listening) return;
-  const local = store.data.settings.engine === 'local';
+  if (app.session?.live) return; app.player?.pause();
   $('mic').classList.add('busy');
   try {
-    if (local) { await asr.load(); await mic.start(); } else web.start();
-    a.listening = true; $('mic').classList.add('on'); $('mic').setAttribute('aria-label', 'توقّف مؤقت'); setStatus('listening');
+    await asr.load(); ensureSession();
+    const s = app.session;
+    // إن غيّرت الصفحة أثناء التوقف: نبدأ من أول الصفحة الجديدة
+    if (tracker.located && Q.pageOfWord(Math.min(tracker.head, Q.W - 1)) !== app.page) tracker.moveTo(Q.firstWordOfPage(app.page));
+    asr.onWords = onWords; asr.post({ type: 'start' }); await mic.start();
+    s.live = true; setStatus(tracker.located ? 'listening' : 'locating', 'live');
   } catch (err) {
     console.error(err);
-    toast(err.message === 'nosr' ? 'هذا المتصفح لا يدعم خدمة الاستماع. اختاري «داخل الجهاز» من الإعدادات.'
-      : err.name === 'NotAllowedError' ? 'اسمحي للتطبيق باستعمال الميكروفون ثم اضغطي الزر من جديد'
-      : 'تعذّر تشغيل الميكروفون');
+    toast(err.name === 'NotAllowedError' ? 'اسمحي للتطبيق باستعمال الميكروفون ثم اضغطي الزر من جديد' : err.name === 'NotFoundError' ? 'لم أجد ميكروفوناً في هذا الجهاز' : 'تعذّر تشغيل السمع. تأكدي من الاتصال أول مرة ثم أعيدي المحاولة');
+    if (app.session && !tracker.located && !tracker.sealed.size) app.session = null;
   }
-  $('mic').classList.remove('busy');
+  $('mic').classList.remove('busy'); updateDock(); paint();
 }
 function pauseListening() {
-  const a = active; if (!a || !a.listening) return;
-  a.listening = false;
-  if (store.data.settings.engine === 'local') mic.stop(); else web.stop();
-  $('mic').classList.remove('on'); $('mic').setAttribute('aria-label', 'ابدئي التلاوة'); setStatus('paused');
+  const s = app.session; if (!s?.live) return Promise.resolve();
+  s.live = false; mic.stop(); setStatus('checking'); updateDock();
+  return new Promise(res => { s.stopping = () => { s.stopping = null; setStatus('paused'); paint(); updateDock(); res(); }; asr.post({ type: 'stop' }); setTimeout(() => s.stopping?.(), 4000); });
 }
-$('mic').onclick = () => (active?.listening ? pauseListening() : startListening());
-$('hint').onclick = () => { if (!active || active.session.done) return; active.session.hint(); paint(active.session.words.map((_, i) => i)); if (active.session.done) endSession(); };
-$('recite-end').onclick = () => endSession();
+$('mic').onclick = () => (app.session?.live ? pauseListening() : startListening());
+$('btn-peek').onclick = () => { if (!app.session) return; const g = tracker.peek(); if (g >= 0) { gotoWord(g); paint(); updateDock(); } };
+$('btn-hide').onclick = () => { const st = store.data.settings; st.hide = !st.hide; store.save(); if (app.session) app.session.hidden = app.session.hidden || st.hide; paint(); updateDock(); if (!app.session) idleStatus(); };
+$('btn-end').onclick = () => endSession();
+$('mistakes-chip').onclick = () => { if (app.session) showSummary(tracker.summary(), true); };
 
-let lastSummary = null;
 async function endSession() {
-  const a = active; if (!a) return;
-  pauseListening();
-  setStatus('checking');
-  await a.queue;
-  if (active !== a) return;
-  active = null;
-  const sum = a.session.summary();
-  lastSummary = { sum, n: a.n, from: a.from, to: a.to };
-  store.addSession(sum);
-  const stop = a.session.words[a.session.pos];
-  store.data.resume = sum.recited > 0 && !sum.complete && stop ? { sura: a.n, from: stop.ayah, to: a.to } : (sum.complete ? null : store.data.resume);
-  store.save();
-  if (sum.recited === 0) return goHome();
-  renderSummary(sum);
-  stack.length = 0; show('summary', { push: false });
+  const s = app.session; if (!s) return; await pauseListening();
+  const sum = tracker.summary();
+  if (sum.recited) { store.addSession(sum, s.hidden, Q); showSummary(sum, false); }
+  app.session = null; app.cursor = null; tracker.reset(Q.firstWordOfPage(app.page)); idleStatus(); paint(); updateDock();
 }
-$('again').onclick = () => lastSummary && startRecite(lastSummary.n, lastSummary.from, lastSummary.to);
-
-function ayahHTML(s, a, mark = {}) {
-  return s.ayahs[a - 1][0].map((t, w) => `<span class="w ${mark[w] || ''}">${t}</span>`).join(' ') + ' ' + ayaEnd(a);
+export function ayahHTML(vi, marks = {}) { let h = ''; for (let g = Q.verseWord[vi]; g < Q.verseWord[vi + 1]; g++) h += `<span class="w ${marks[g] || ''}">${Q.text[Q.wordFlat[g]]}</span> `; return h + `<span class="e">${ar(Q.verses[vi][1])}</span>`; }
+export const verseLabel = vi => `سورة ${Q.suras[Q.verses[vi][0] - 1].name}، الآية ${ar(Q.verses[vi][1])}`;
+export function rangeLabel(lo, hi) { const a = Q.verseOfWord(lo), b = Q.verseOfWord(hi); const sa = Q.suras[a.s - 1].name; return a.s === b.s ? `سورة ${sa} (${a.a === b.a ? ar(a.a) : ar(a.a) + '–' + ar(b.a)})` : `من ${sa} ${ar(a.a)} إلى ${Q.suras[b.s - 1].name} ${ar(b.a)}`; }
+/** قائمة أخطاء مجمّعة حسب الآية */
+export function mistakesHTML(mistakes, extras, skipped = []) {
+  let h = ''; const skip = new Set(skipped);
+  for (const vi of skipped) h += `<div class="mistake m-missed"><p class="ayah">${ayahHTML(vi)}</p><p class="note"><b>${verseLabel(vi)} لم أسمعها</b>، كأنها تُخطّيت.</p></div>`;
+  const by = new Map(); const add = (vi, x) => { if (!by.has(vi)) by.set(vi, []); by.get(vi).push(x); };
+  for (const m of mistakes) { const vi = Q.wordVerse[m.g]; if (!skip.has(vi)) add(vi, m); }
+  for (const e of extras) add(Q.wordVerse[Math.min(e.at, Q.W - 1)], { g: e.at, status: 'extra', heard: e.heard });
+  for (const [vi, ms] of [...by].sort((a, b) => a[0] - b[0])) {
+    const marks = {}; ms.forEach(m => { if (m.status !== 'extra') marks[m.g] = m.status; });
+    const word = g => `«${Q.text[Q.wordFlat[Math.min(g, Q.W - 1)]]}»`;
+    const notes = ms.map(m => m.status === 'wrong' ? `${word(m.g)} سمعتُها: <b>${esc(m.heard || '؟')}</b>${m.fixed ? ' (صحّحتِها بعدها)' : ''}` : m.status === 'missed' ? `${word(m.g)} لم أسمعها${m.fixed ? ' (قرأتِها بعدها)' : ''}` : m.status === 'hint' ? `${word(m.g)} بتذكير` : `كلمة زائدة قبل ${word(m.g)}: <b>${esc(m.heard)}</b>`);
+    const kind = ms.some(m => m.status === 'wrong' || m.status === 'extra') ? '' : ms.some(m => m.status === 'missed') ? ' m-missed' : ' m-hint';
+    h += `<div class="mistake${kind}"><p class="ayah">${ayahHTML(vi, marks)}</p><p class="note">${verseLabel(vi)}: ${notes.join('، ')}</p></div>`;
+  }
+  return h;
 }
-function renderSummary(sum) {
-  const s = sura(sum.sura);
-  const errors = sum.wrong + sum.missed;
-  const verdict = !sum.complete ? `سمّعتِ ${ar(sum.recited)} كلمة من ${ar(sum.total)} في سورة ${s.name}`
-    : errors + sum.hint === 0 ? `ما شاء الله، أتممتِ سورة ${s.name} دون خطأ`
-    : `أتممتِ سورة ${s.name}. هذه مواضع تستحق المراجعة`;
-  let h = `<p class="verdict">${verdict}</p>
-    <div class="figures">
-      <div class="figure"><b>${ar(sum.ok)}</b><span>كلمة صحيحة</span></div>
-      <div class="figure f-wrong"><b>${ar(sum.wrong)}</b><span>كلمة مختلفة</span></div>
-      <div class="figure f-missed"><b>${ar(sum.missed)}</b><span>كلمة ناقصة</span></div>
-    </div>`;
-  for (const a of sum.skippedAyahs) {
-    h += `<div class="mistake m-missed"><p class="ayah">${ayahHTML(s, a)}</p><p class="note"><b>الآية ${ar(a)} لم أسمعها</b>، كأنها تُخطّيت.</p></div>`;
-  }
-  const byAyah = new Map();
-  for (const m of sum.mistakes) { if (!byAyah.has(m.ayah)) byAyah.set(m.ayah, []); byAyah.get(m.ayah).push(m); }
-  for (const [a, ms] of byAyah) {
-    const mark = Object.fromEntries(ms.map(m => [m.w, m.status]));
-    const notes = ms.map(m => m.status === 'wrong' ? `«${m.text.split(' ')[0]}» سمعتُها: <b>${esc(m.heard || '؟')}</b>${m.fixed ? ' (صحّحتِها بعدها)' : ''}`
-      : m.status === 'missed' ? `«${m.text.split(' ')[0]}» لم أسمعها${m.fixed ? ' (قرأتِها بعدها)' : ''}` : `«${m.text.split(' ')[0]}» بتذكير`);
-    const kind = ms.some(m => m.status === 'wrong') ? '' : ms.some(m => m.status === 'missed') ? ' m-missed' : ' m-hint';
-    h += `<div class="mistake${kind}"><p class="ayah">${ayahHTML(s, a, mark)}</p><p class="note">الآية ${ar(a)}: ${notes.join('، ')}</p></div>`;
-  }
-  $('summary-body').innerHTML = h;
-  $('summary-body').scrollTop = 0;
+function showSummary(sum, live) {
+  const errors = sum.wrong + sum.missed + sum.extra;
+  const verdict = !sum.recited ? 'لم أسمع تلاوة بعد' : errors + sum.hint === 0 ? `ما شاء الله، ${nWords(sum.recited)} دون خطأ` : `سمّعتِ ${nWords(sum.recited)}. هذه مواضع تستحق المراجعة`;
+  const h = `<h3>${live ? 'الأخطاء حتى الآن' : 'نتيجة التسميع'}</h3><p class="lead">${sum.recited ? rangeLabel(sum.lo, sum.hi) : ''}</p>
+    <p class="verdict">${verdict}</p>
+    <div class="stats" style="grid-template-columns:repeat(4,1fr)"><div class="stat s-ok"><b>${ar(sum.ok)}</b><span>صحيحة</span></div><div class="stat s-wrong"><b>${ar(sum.wrong)}</b><span>مختلفة</span></div><div class="stat s-missed"><b>${ar(sum.missed)}</b><span>ناقصة</span></div><div class="stat s-wrong"><b>${ar(sum.extra)}</b><span>زائدة</span></div></div>
+    <div style="margin-top:12px">${mistakesHTML(sum.mistakes, sum.extras, sum.skipped)}</div>
+    <div class="btn-row">${live ? '' : `<button class="btn btn-quiet" id="sum-again">أعيدي المقطع</button>`}<button class="btn btn-primary" id="sum-ok">${live ? 'متابعة' : 'تمّ'}</button></div>`;
+  const body = openSheet(h);
+  body.querySelector('#sum-ok').onclick = closeSheet;
+  const again = body.querySelector('#sum-again'); if (again) again.onclick = () => { closeSheet(); app.cursor = Q.verseWord[Q.wordVerse[sum.lo]]; gotoWord(app.cursor); paint(); toast('سأتابعكِ من بداية المقطع. اضغطي الميكروفون'); };
 }
 
-/* ---------- تجربة بملف صوتي (نفس مسار المايك تماماً) ---------- */
-async function feedAudio(arrayBuffer) {
-  const a = active; if (!a) return;
-  await asr.load();
-  const tmp = new (window.AudioContext || window.webkitAudioContext)();
-  const buf = await tmp.decodeAudioData(arrayBuffer); tmp.close();
-  const off = new OfflineAudioContext(1, Math.ceil(buf.duration * 16000), 16000);
-  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+/* ---------- لمس كلمة ---------- */
+pageEl.addEventListener('click', e => {
+  if (Date.now() - swiped < 350) return;
+  const el = e.target.closest('.w, .e'); if (!el || app.session?.live) return;
+  const g = el.classList.contains('w') ? +el.dataset.g : Q.verseWord[+el.dataset.v];
+  const st = app.session ? tracker.get(g) : null;
+  if (st && st.status !== 'ok') return mistakeSheet(g, st);
+  ayahSheet(g);
+});
+const KIND = { wrong: 'كلمة مختلفة', missed: 'كلمة ناقصة (لم أسمعها)', hint: 'كُشفت بتذكير' };
+function mistakeSheet(g, st) {
+  const c = store.data.mist[g]?.c || 0;
+  const body = openSheet(`<h3>${KIND[st.status]}</h3><p class="lead">${verseLabel(Q.wordVerse[g])}</p><p class="quran">${Q.text[Q.wordFlat[g]]}</p>
+    ${st.heard ? `<div class="heard-box"><small>الذي سمعتُه</small><b>${esc(st.heard)}</b></div>` : ''}
+    ${c ? `<p class="lead">أخطأتِ في هذه الكلمة ${nTimes(c)} من قبل.</p>` : ''}
+    <div class="stack"><button class="btn btn-quiet" id="ms-play">استمعي للآية</button><button class="btn btn-quiet" id="ms-not">ليست خطأ، احذفيها</button><button class="btn btn-primary" id="ms-close">إغلاق</button></div>`);
+  body.querySelector('#ms-close').onclick = closeSheet;
+  body.querySelector('#ms-not').onclick = () => { tracker.removeMistake(g); closeSheet(); paint(); updateDock(); };
+  body.querySelector('#ms-play').onclick = () => { closeSheet(); app.player.playVerse(Q.wordVerse[g], { once: true }); };
+}
+function ayahSheet(g) {
+  const vi = Q.wordVerse[g], c = store.data.mist[g]?.c || 0, first = Q.verseWord[vi];
+  const body = openSheet(`<h3>${verseLabel(vi)}</h3>${c ? `<p class="lead">أخطأتِ في «${Q.text[Q.wordFlat[g]]}» ${nTimes(c)} من قبل.</p>` : '<p class="lead">ماذا تريدين؟</p>'}
+    <div class="stack"><button class="btn btn-primary" id="as-recite">سمّعي من هذه الآية</button><button class="btn btn-quiet" id="as-play">استمعي من هذه الآية</button><button class="btn btn-quiet" id="as-rep">كرّري هذه الآية للحفظ</button>
+    ${c ? '<button class="btn btn-quiet" id="as-clear">احذفي خطأ هذه الكلمة من السجل</button>' : ''}</div>`);
+  body.querySelector('#as-recite').onclick = async () => { closeSheet(); if (app.session) await endSession(); app.cursor = first; paint(); toast('اضغطي الميكروفون وابدئي من هذه الآية'); };
+  body.querySelector('#as-play').onclick = () => { closeSheet(); app.player.playVerse(vi); };
+  body.querySelector('#as-rep').onclick = () => { closeSheet(); app.player.playVerse(vi, { repeatAyah: Math.max(3, store.data.settings.ayahRep), from: vi, to: vi }); };
+  const cl = body.querySelector('#as-clear'); if (cl) cl.onclick = () => { store.removeHistoryMistake(g); closeSheet(); paint(); };
+}
+
+/* ---------- البحث بالصوت ---------- */
+export async function voiceSearch() {
+  if (app.session) await endSession();
+  try { await asr.load(); } catch { return toast('تعذّر تشغيل السمع'); }
+  const words = []; app.session = { live: true, search: true, words }; asr.onWords = onWords; asr.post({ type: 'start' });
+  try { await mic.start(); } catch { app.session = null; return toast('اسمحي للتطبيق باستعمال الميكروفون'); }
+  setStatus('search', 'live'); $('mic').classList.add('on'); toast('اقرئي أي آية وسأذهب إلى موضعها', 5000);
+  app.session.timer = setTimeout(() => stopSearch('لم أتعرّف على الآية. جرّبي مرة ثانية'), 20000);
+}
+function stopSearch(msg) { const s = app.session; if (!s?.search) return; clearTimeout(s.timer); mic.stop(); asr.post({ type: 'stop' }); app.session = null; idleStatus(); updateDock(); if (msg) toast(msg); }
+function searchWords(m) {
+  const s = app.session; for (const w of m.final) s.words.push(w.text);
+  const hyp = s.words.concat(m.tentative.slice(0, -1).map(w => w.text)); if (hyp.length < 3) return;
+  const g = tracker.locate(hyp, Q.firstWordOfPage(app.page)); if (g < 0) { if (s.words.length > 14) s.words.splice(0, 6); return; }
+  stopSearch(); const vi = Q.wordVerse[g]; app.cursor = Q.verseWord[vi]; gotoWord(g); paint(); toast(verseLabel(vi));
+}
+
+/* ---------- تجربة بملف صوتي (نفس مسار المايك) ---------- */
+async function feedAudio(arrayBuffer, speed = 4) {
+  await asr.load(); const tmp = new AudioContext(); const buf = await tmp.decodeAudioData(arrayBuffer); tmp.close();
+  const off = new OfflineAudioContext(1, Math.ceil(buf.duration * 16000), 16000); const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
   const x = (await off.startRendering()).getChannelData(0);
-  a.listening = true; $('mic').classList.add('on'); setStatus('listening');
-  const seg = new Segmenter({ onSegment: s => enqueueFinal(s) });
-  for (let o = 0; o < x.length; o += 1600) {            // نغذّي 100ms كل مرة وننتظر المعالجة ليظهر الكشف تدريجياً
-    seg.push(x.subarray(o, o + 1600));
-    if (a.queued) await a.queue;
-    if (active !== a) return;
-  }
-  seg.flush(); await a.queue;
-  if (active === a) { a.listening = false; $('mic').classList.remove('on'); setStatus('paused'); }
+  ensureSession(); const s = app.session; asr.onWords = onWords; asr.post({ type: 'start' }); s.live = true; setStatus('locating', 'live'); updateDock();
+  for (let o = 0; o < x.length && app.session === s && s.live; o += 1600) { const c = x.slice(o, o + 1600); asr.post({ type: 'audio', samples: c }, [c.buffer]); await new Promise(r => setTimeout(r, 100 / speed)); }
+  await new Promise(r => setTimeout(r, 600));
+  if (app.session === s) { s.live = false; await new Promise(res => { s.stopping = () => { s.stopping = null; res(); }; asr.post({ type: 'stop' }); setTimeout(() => s.stopping?.(), 5000); }); setStatus('paused'); paint(); updateDock(); }
 }
-$('test-file').onclick = () => $('file-input').click();
-$('file-input').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) feedAudio(await f.arrayBuffer()).catch(err => { console.error(err); toast('تعذّر قراءة الملف الصوتي'); }); };
-window.__wird = { feedUrl: async url => feedAudio(await (await fetch(url)).arrayBuffer()), startRecite, store, get active() { return active; } };
+$('file-input').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) feedAudio(await f.arrayBuffer(), 1).catch(err => { console.error(err); toast('تعذّر قراءة الملف الصوتي'); }); };
 
-/* ---------- المصحف ---------- */
-function renderReader() {
-  const r = store.data.read, s = sura(r.sura);
-  $('read-pick').textContent = `سورة ${s.name}`;
-  document.documentElement.style.setProperty('--qsize', store.data.settings.size + 'px');
-  $('read-page').innerHTML = pageHTML(s, 1, s.ayahs.length, false);
-  if (r.flag) { $('read-page').querySelectorAll('.aya-end')[r.flag - 1]?.scrollIntoView({ block: 'center' }); delete r.flag; }
-  else $('read-scroll').scrollTop = r.top || 0;
-  $('read-prev').disabled = r.sura === 1; $('read-next').disabled = r.sura === 114;
+/* ---------- قفل الخصوصية ---------- */
+const FAMILY = '9dc436603a5bb8ef1d59960c4032223dfcb8835a2fc22ddf584f552691a8c800';   // بصمة رمز العائلة (الرمز نفسه في tools/family-code.txt ولا يُنشر)
+async function sha(s) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('intisar:' + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+function lockScreen(msg, check) {
+  return new Promise(resolve => {
+    let pin = ''; const dots = $('pin-dots'), pad = $('pin-pad'); $('lock-msg').textContent = msg; $('lock').hidden = false;
+    const draw = () => { dots.innerHTML = Array.from({ length: 6 }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join(''); };
+    pad.innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map(k => k ? `<button data-k="${k}">${k === '⌫' ? k : ar(k)}</button>` : '<span></span>').join('');
+    pad.onclick = async e => { const k = e.target.dataset?.k; if (!k) return; if (k === '⌫') pin = pin.slice(0, -1); else if (pin.length < 6) pin += k; draw();
+      if (pin.length === 6) { if (await check(pin)) { $('lock').hidden = true; resolve(pin); } else { dots.classList.add('bad'); setTimeout(() => { dots.classList.remove('bad'); pin = ''; draw(); }, 320); } } };
+    draw();
+  });
 }
-let scrollSave;
-$('read-scroll').onscroll = () => { clearTimeout(scrollSave); scrollSave = setTimeout(() => { store.data.read.top = $('read-scroll').scrollTop; store.save(); }, 400); };
-const readGo = d => { store.data.read = { sura: store.data.read.sura + d, top: 0 }; store.save(); $('read-scroll').style.scrollBehavior = 'auto'; renderReader(); $('read-scroll').style.scrollBehavior = ''; };
-$('read-next').onclick = () => readGo(1); $('read-prev').onclick = () => readGo(-1);
-$('read-pick').onclick = () => { pickMode = 'read'; show('pick'); };
-const resize = d => { const st = store.data.settings; st.size = Math.min(52, Math.max(22, st.size + d)); store.save(); document.documentElement.style.setProperty('--qsize', st.size + 'px'); };
-$('size-up').onclick = () => resize(3); $('size-down').onclick = () => resize(-3);
-
-/* ---------- التقدّم ---------- */
-function renderProgress() {
-  const n = store.streak(), sessions = store.data.sessions;
-  let h = `<div class="big-streak"><div><b>${ar(n)}</b><p>${n === 0 ? 'لم تبدئي بعد' : streakText(n)}</p></div>${weekDots()}</div>`;
-  if (!sessions.length) {
-    h += `<p class="empty">لم تسمّعي شيئاً بعد. بعد أول تسميع يظهر هنا ما أتممتِه والمواضع التي تحتاج مراجعة.</p>`;
-  } else {
-    const top = store.topMistakes();
-    h += `<p class="section-title">مواضع تتكرر فيها الأخطاء</p>`;
-    if (!top.length) h += `<p class="empty">لا أخطاء مسجّلة، ما شاء الله.</p>`;
-    for (const m of top) {
-      const s = sura(m.sura);
-      h += `<div class="mistake${m.w === null ? ' m-missed' : ''}"><p class="ayah">${ayahHTML(s, m.ayah, m.w === null ? {} : { [m.w]: 'wrong' })}</p>
-        <p class="note">سورة ${s.name}، الآية ${ar(m.ayah)}: <b>${m.c === 1 ? 'مرة واحدة' : m.c === 2 ? 'مرتان' : ar(m.c) + ' مرات'}</b>${m.w === null ? ' (آية متخطّاة)' : ''}</p>
-        <div class="row-btn"><button class="btn btn-quiet" data-review="${m.sura}:${m.ayah}">راجعيها في المصحف</button><button class="btn btn-quiet" data-retry="${m.sura}:${m.ayah}">سمّعي هذه الآية</button></div></div>`;
-    }
-    h += `<p class="section-title">ما سمّعتِه</p>`;
-    for (const st of store.suraStats()) {
-      h += `<div class="sura-stat"><span class="num">${ar(st.sura)}</span><span class="sura-name">${sura(st.sura).name}</span><span class="sura-meta">${st.count === 1 ? 'مرة' : ar(st.count) + ' مرات'}</span><span class="pct">${ar(st.best)}٪</span></div>`;
-    }
-  }
-  $('progress-body').innerHTML = h;
+async function gate() {
+  const st = store.data.settings;
+  if (!st.unlocked && !['localhost', '127.0.0.1'].includes(location.hostname)) { await lockScreen('اكتبي رمز العائلة (مرة واحدة على هذا الجهاز)', async p => (await sha(p)) === FAMILY); st.unlocked = true; store.save(); }
+  if (st.pin) await lockScreen('اكتبي رمز الدخول', async p => (await sha(p)) === st.pin);
 }
-$('progress-body').onclick = e => {
-  const rv = e.target.closest('[data-review]'), rt = e.target.closest('[data-retry]');
-  if (rv) { const [s, a] = rv.dataset.review.split(':').map(Number); store.data.read = { sura: s, top: 0, flag: a }; show('read'); }
-  if (rt) { const [s, a] = rt.dataset.retry.split(':').map(Number); startRecite(s, Math.max(1, a - 1), a); }
-};
-
-/* ---------- الإعدادات ---------- */
-document.querySelectorAll('input[name=engine]').forEach(r => r.onchange = () => { store.data.settings.engine = r.value; store.save(); });
-$('test-mode').onchange = e => { store.data.settings.test = e.target.checked; store.save(); };
-let wipeArmed = 0;
-$('wipe').onclick = () => {
-  if (Date.now() - wipeArmed > 4000) { wipeArmed = Date.now(); return toast('اضغطي مرة ثانية لتأكيد مسح السجل كله'); }
-  const st = store.data.settings; localStorage.removeItem('wird-ummi.v1'); store.data = { sessions: [], words: {}, days: [], resume: null, read: { sura: 1, top: 0 }, settings: st }; store.save();
-  toast('مُسح سجل التقدّم');
-};
+export async function setPin() {
+  const p = await lockScreen('اختاري رمز دخول من ٦ أرقام', async () => true);
+  await lockScreen('أعيدي كتابة الرمز للتأكيد', async q => q === p); store.data.settings.pin = await sha(p); store.save(); toast('حُفظ رمز الدخول');
+}
 
 /* ---------- البداية ---------- */
 (async () => {
-  Q = await (await fetch('data/quran.json')).json();
+  const m = await (await fetch('data/mushaf.json')).json();
+  Q = app.Q = buildQuran(m); store.load(Q.W); tracker = app.tracker = new Tracker(Q);
+  await gate();
+  try { await document.fonts.load('40px Hafs', 'بسم'); } catch { /* */ }
+  app.page = Math.max(1, Math.min(604, store.data.last.page || 1));
   if (new URLSearchParams(location.search).has('test')) { store.data.settings.test = true; store.save(); }
-  onShow.home();
-  if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
+  app.player = new Player({ Q, app, paint, goto, toast, openSheet, closeSheet, updateDock, pauseRecite: () => app.session && endSession(), idleStatus });
+  initPanels({ app, goto, gotoWord, paint, renderPage, toast, openSheet, closeSheet, openOverlay, closeOverlay, voiceSearch, setPin, updateDock, endSession, idleStatus });
+  $('btn-listen').onclick = () => app.player.open();
+  renderPage(0); idleStatus(); updateDock();
+  window.__intisar = { app, store, tracker, asr, feedUrl: async (url, speed) => feedAudio(await (await fetch(url)).arrayBuffer(), speed), endSession, startListening, pauseListening, goto };
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.storage?.persist?.();
 })();
