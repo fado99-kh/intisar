@@ -44,7 +44,7 @@ export function renderPrayer(host, nav) {
         const show = () => adj.forEach((v, i) => { s.querySelector('#adj-' + i).textContent = v ? `${v > 0 ? '+' : '−'}${ar(Math.abs(v))}` : ar(0); }); show();
         s.onclick = async e => { const b = e.target.closest('[data-i]'); if (b) { const i = +b.dataset.i; adj[i] = Math.max(-30, Math.min(30, adj[i] + +b.dataset.d)); show(); } else if (e.target.closest('[data-zero]')) { adj.fill(0); show(); } else if (e.target.closest('[data-ok]')) { await savePlace({ adj }); close(); redraw(); } }; }); };
     $('pr-alert').onclick = async () => { const v = !profiles.settings.prayerAlert; await profiles.saveSettings({ prayerAlert: v }); $('pr-alert').setAttribute('aria-checked', v); if (v) { chime(true); toast('سأنبّهك عند دخول الوقت ما دام التطبيق مفتوحاً'); } };
-    const tick = () => { const el = $('pr-count'); if (!el) return clearInterval(timer); const sec = Math.round(((pn ? pn.end : nx.at) - Date.now()) / 1000); if (sec < 0) return redraw(); el.textContent = fmtLeft(sec); };
+    const tick = () => { const el = $('pr-count'); if (!el) return clearInterval(timer); const sec = Math.round(((pn ? pn.end : nx.at) - Date.now()) / 1000); if (sec < 0) return redraw(); if (pn) { el.classList.toggle('warn', sec <= 900 && sec > 300); el.classList.toggle('late', sec <= 300); } el.textContent = fmtLeft(sec); };
     tick(); timer = setInterval(tick, 1000);
   };
   draw(); stagger(host); return () => clearInterval(timer);
