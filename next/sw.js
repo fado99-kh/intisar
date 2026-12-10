@@ -1,11 +1,11 @@
 // عامل خدمة المعاينة: نطاقه /next/ ومخزنه مستقل، ولا يمسّ مخازن النسخة المستقرة.
 // يحفظ أيضاً ما تطلبه المعاينة من ملفات النسخة المستقرة (بيانات المصحف والخط) لتعمل بلا إنترنت.
-const CACHE = 'intisar-next-v14';
+const CACHE = 'intisar-next-v15';
 // الملفات الثقيلة الثابتة (نموذج السمع ٣٥ ميغا، محرك ONNX ١٤ ميغا، الخطوط) في مخزن لا يُمسح مع كل تحديث، كي لا يُعاد تنزيلها.
-const ASSETS = 'intisar-next-assets-v1';
+const ASSETS = 'intisar-next-assets-v1', ADHKAR = 'intisar-next-adhkar';   // صوت الأذكار المحفوظ لا يُمسح مع التحديث
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k.startsWith('intisar-next-') && k !== CACHE && k !== ASSETS) await caches.delete(k);
+  for (const k of await caches.keys()) if (k.startsWith('intisar-next-') && k !== CACHE && k !== ASSETS && k !== ADHKAR) await caches.delete(k);
   await self.clients.claim();
 })()));
 self.addEventListener('fetch', e => {

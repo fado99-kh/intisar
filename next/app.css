@@ -405,3 +405,10 @@ button.row{transition:background var(--t-fast)} button.row:active{background:col
 .prayer .count.late{color:#FF6B5E;animation:late-pulse 1.6s ease-in-out infinite}
 @keyframes late-pulse{50%{opacity:.55}}
 @media (prefers-reduced-motion:reduce){.prayer .count.late{animation:none}}
+/* صوت الأذكار */
+.ad-tools{display:grid;grid-template-columns:1fr 1fr;gap:.55rem;margin:0 0 .9rem}.ad-tools .btn{min-height:2.9rem;font-size:.88rem;padding:.4rem .6rem;display:flex;align-items:center;justify-content:center;gap:.4rem}
+.ad-tools svg{width:1.05rem;height:1.05rem;fill:currentColor;flex:none}.ad-tools .btn:disabled{opacity:.7}
+.ad-btns{display:flex;align-items:center;gap:.5rem}
+.ad-play{width:3.1rem;height:3.1rem;flex:none}.ad-play svg{width:1.2rem;height:1.2rem;fill:var(--gold2);stroke:none}
+.ad-play.on{background:color-mix(in srgb,var(--gold) 22%,var(--surface));border-color:var(--gold)}
+.dhikr{transition:box-shadow .3s var(--ease),border-color .3s var(--ease)}.dhikr.playing{border-color:color-mix(in srgb,var(--gold) 60%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--gold) 35%,transparent)}
