@@ -17,7 +17,17 @@ export class Player {
     this.audio.addEventListener('ended', () => this.onVerseEnd(true));
     this.audio.addEventListener('error', () => { if (this.playing) { this.pause(); toast(navigator.onLine ? 'تعذّر تشغيل التلاوة. جرّب قارئاً آخر' : 'لا يوجد اتصال، وهذه السورة غير منزّلة على الجهاز'); } });
     this.tick = this.tick.bind(this);
+    // بلاغ فؤاد: «أطلع من البرنامج وأرجع فيرجع المقرئ لأول الآية / يضيع التتبّع». التتبّع كان على requestAnimationFrame وحده،
+    // وهو يتوقف والتطبيق في الخلفية بينما الصوت مستمر: فلا تُكتشف نهاية الآية، وعند الرجوع يُعاد «تكرار الآية» على آية قديمة.
+    // timeupdate يصل في الخلفية أيضاً (٤ مرات/ث تقريباً)، فنتابع به نهايات الآيات حين تكون الشاشة مخفية.
+    this.audio.addEventListener('timeupdate', () => { if (document.hidden) this.check(); });
+    // النظام أوقف الصوت (iPhone عند الخروج، مكالمة…): نُظهر «متوقف» بدل «يشغّل» صامتاً، ونحفظ الموضع
+    this.audio.addEventListener('pause', () => { if (this.playing && !this.waiting && !this.loading && !this.audio.ended) { this.playing = false; this.ui(false, false); this.savePos(); } });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.savePos(true); else if (this.playing) { if (this.check()) this.paint(); this.tick(); } });
+    window.addEventListener('pagehide', () => this.savePos(true));
   }
+  /** آخر موضع استماع (للرجوع إليه إن أغلق النظام التطبيق): الآية والثانية داخل ملف السورة */
+  savePos(now) { if (!this.state || !store.data) return; const ms = this.sura === this.Q.verses[this.state.vi][0] ? Math.round(this.audio.currentTime * 1000) : 0; store.data.listenPos = { r: this.S.reciter, vi: this.state.vi, ms }; if (now) store.flush(); else store.save(); }
   get S() { return store.data.settings; }
   async loadReciters() { if (!this.reciters) this.reciters = await (await fetch('../data/timing/index.json')).json(); return this.reciters; }
   reciter() { return this.reciters.find(r => r.id === this.S.reciter) || this.reciters[0]; }
@@ -29,6 +39,7 @@ export class Player {
   async open(vi) {
     await this.loadReciters(); const Q = this.Q; vi ??= Q.wordVerse[Q.firstWordOfPage(this.page())];
     if (!this.state || vi < this.from || vi > this.to) { this.from = vi; this.to = this.suraEnd(Q.verses[vi][0]); }
+    const lp = store.data?.listenPos; this.resumeMs = lp && lp.vi === vi && lp.r === this.S.reciter ? lp.ms : 0;
     this.focus = null; this.state = { vi, g: -1 }; this.once = false; this.ayahLeft = this.S.ayahRep; this.rangeLeft = this.S.rangeRep; this.refresh(); this.paint();
   }
   close() { this.pause(); this.focus = null; this.repeat?.(null); this.state = null; this.paint(); }
@@ -59,23 +70,29 @@ export class Player {
     if (!this.state) return; clearTimeout(this.waiting); this.waiting = null; this.ui(this.playing, true);
     try {
       const t = await this.loadTiming(), vi = this.state.vi, [s] = this.Q.verses[vi], vt = this.verseTiming(t, vi);
-      const fresh = this.sura !== s || !this.audio.src; await this.source(s);
-      const now = this.audio.currentTime * 1000;
-      if (seek || fresh || now < vt[0] - 50 || now > vt[1]) this.audio.currentTime = vt[0] / 1000;
+      const fresh = this.sura !== s || !this.audio.src; this.loading = true; try { await this.source(s); } finally { this.loading = false; }
+      const now = this.audio.currentTime * 1000, rs = this.resumeMs; this.resumeMs = 0;
+      if (!seek && fresh && rs > vt[0] && rs < vt[1] - 300) this.audio.currentTime = Math.max(vt[0], rs - 1500) / 1000;   // نكمل من حيث توقّفت (مع ثانية ونصف للسياق)
+      else if (seek || fresh || now < vt[0] - 50 || now > vt[1]) this.audio.currentTime = vt[0] / 1000;
       this.audio.playbackRate = this.S.speed; this.audio.preservesPitch = true;
-      await this.audio.play(); this.playing = true; requestAnimationFrame(this.tick);
+      await this.audio.play(); this.playing = true; this.tick();
       const p = this.Q.pageOfVerse(vi); if (p !== this.page()) this.goto(p);
     } catch (e) { this.playing = false; if (e.name !== 'AbortError') toast(navigator.onLine ? 'تعذّر تشغيل التلاوة' : 'لا يوجد اتصال، وهذه السورة غير منزّلة على الجهاز'); }
     this.ui(this.playing, false); this.paint();
   }
-  pause() { clearTimeout(this.waiting); this.waiting = null; this.audio.pause(); this.playing = false; this.ui(false, false); }
-  tick() {
-    if (!this.playing || !this.state || this.waiting) return;
-    const t = this.timing.get(this.reciter().id), vt = this.verseTiming(t, this.state.vi), now = this.audio.currentTime * 1000;
-    if (now >= vt[1] - 30) return this.onVerseEnd(false);
+  pause() { clearTimeout(this.waiting); this.waiting = null; this.playing = false; this.audio.pause(); this.ui(false, false); this.savePos(); }
+  /** يطابق الآية والكلمة المضاءة مع زمن الصوت. يعيد false إن انتهت الآية (تولّى onVerseEnd الباقي) */
+  check() {
+    if (!this.playing || !this.state || this.waiting || this.loading) return false;
+    const t = this.timing.get(this.reciter().id); if (!t) return true; const vt = this.verseTiming(t, this.state.vi), now = this.audio.currentTime * 1000;
+    if (now >= vt[1] - 30) { this.onVerseEnd(false); return false; }
     const seg = vt[2]; let g = -1; for (let i = 0; i < seg.length; i += 3) if (now >= seg[i + 1] && now < seg[i + 2]) { g = this.Q.verseWord[this.state.vi] + seg[i] - 1; break; }
-    if (g !== -1 && g !== this.state.g) { this.state.g = g; this.paint(); }
-    requestAnimationFrame(this.tick);
+    if (g !== -1 && g !== this.state.g) { this.state.g = g; if (!document.hidden) this.paint(); }
+    return true;
+  }
+  tick() {
+    if (this.ticking || document.hidden) return; this.ticking = true;      // حلقة رسم واحدة فقط (كانت تتضاعف مع كل «تواصل بلا تقطيع»)
+    requestAnimationFrame(() => { this.ticking = false; if (this.check()) this.tick(); });
   }
   onVerseEnd(fileEnded) {
     if (!this.state || this.waiting) return;
@@ -97,7 +114,7 @@ export class Player {
       }
       this.state.vi = vi + 1; this.state.g = -1; this.refresh();
       const sameFile = this.Q.verses[vi + 1][0] === this.Q.verses[vi][0] && !fileEnded && !this.S.gap && this.S.ayahRep === 1;
-      if (sameFile) { const p = this.Q.pageOfVerse(vi + 1); if (p !== this.page()) this.goto(p); else this.paint(); requestAnimationFrame(this.tick); }   // تواصل بلا تقطيع
+      if (sameFile) { const p = this.Q.pageOfVerse(vi + 1); if (p !== this.page()) this.goto(p); else this.paint(); this.tick(); }   // تواصل بلا تقطيع
       else this.play(true);
     };
     if (this.S.gap && !this.once) { this.audio.pause(); this.state.g = -1; this.paint(); this.waiting = setTimeout(go, Math.min(30000, (vt[1] - vt[0]) / this.S.speed * 1.15 + 800)); }   // ترديد بعد القارئ
