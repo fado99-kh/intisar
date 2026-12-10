@@ -85,14 +85,16 @@ export function timesFor(place, date = new Date()) {
   params.madhab = place.asr === 'hanafi' ? Madhab.Hanafi : Madhab.Shafi;
   params.highLatitudeRule = { middle: HighLatitudeRule.MiddleOfTheNight, seventh: HighLatitudeRule.SeventhOfTheNight, angle: HighLatitudeRule.TwilightAngle }[place.high] || HighLatitudeRule.recommended(c);
   const a = place.adj || []; params.adjustments = { fajr: a[0] || 0, sunrise: a[1] || 0, dhuhr: a[2] || 0, asr: a[3] || 0, maghrib: a[4] || 0, isha: a[5] || 0 };
-  const t = new PrayerTimes(c, date, params);
+  // اليوم بتقويم المدينة لا الجهاز: مدينة بتوقيت آخر (مكة من كندا) كانت تأخذ أوقات «أمس» فيظهر العدّاد سالباً
+  let day = date; if (place.tz) { try { const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: place.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date).split('-').map(Number); day = new Date(y, m - 1, d, 12); } catch {} }
+  const t = new PrayerTimes(c, day, params);
   return [t.fajr, t.sunrise, t.dhuhr, t.asr, t.maghrib, t.isha];
 }
 /** الصلاة القادمة (الشروق ليس صلاة). تعيد {i, at} وقد تكون فجر الغد. */
 export function nextPrayer(place, now = new Date()) {
   const T = timesFor(place, now); let i = T.findIndex((t, k) => k !== 1 && t > now);
   if (i >= 0) return { i, at: T[i], today: T };
-  const tm = new Date(now); tm.setDate(tm.getDate() + 1); return { i: 0, at: timesFor(place, tm)[0], today: T };
+  const tm = new Date(now.getTime() + 864e5); return { i: 0, at: timesFor(place, tm)[0], today: T };
 }
 /** الصلاة التي دخل وقتها الآن ومتى ينتهي: الفجر حتى الشروق، الظهر حتى العصر، العصر حتى المغرب، المغرب حتى العشاء، العشاء حتى الفجر.
  *  بين الشروق والظهر لا صلاة حالية فتعيد null. */

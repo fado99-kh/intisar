@@ -1,9 +1,10 @@
-// شاشة المصحف: قراءة، استماع، حفظ (تسميع). محرك التعرّف والمتابعة (tracker / asr-worker / stream-decoder / align) يُستعمل من النسخة الحالية كما هو دون أي تعديل.
+// شاشة المصحف: قراءة، استماع، حفظ (تسميع). محرك التعرّف والمتابعة (tracker / asr-worker / stream-decoder / align) في ./engine/ (نسخة المعاينة من محرك النسخة المستقرة، تُصلَح فيها أخطاء التسميع دون المساس بالمستقرة).
 import { arQ, $, ar, esc, sheet, toast } from './ui.js';
 import { quran } from './quran-data.js';
 import { store } from './store.js';
 import { Player, nAyat, nWords, nTimes } from './player.js';
-import { Tracker } from '../../js/tracker.js';
+import { Tracker } from './engine/tracker.js';
+import { profiles } from './profile.js';
 
 export const M = { page: 1, mode: 'read', session: null, cursor: null, focus: null, open: false };
 let Q, tracker, player, pageEl, nav, wordEls = new Map(), measureCtx, lastStatus = new Map(), swiped = 0;
@@ -187,11 +188,30 @@ const mic = {
     const rs = resampler(this.ctx.sampleRate), btn = $('mic');
     this.node.port.onmessage = e => { const x = rs(e.data); let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i];
       btn.style.setProperty('--lvl', (1 + Math.min(.4, Math.sqrt(s / x.length) * 7)).toFixed(3));
-      const c = x.slice(); asr.post({ type: 'audio', samples: c }, [c.buffer]); };
+      diag.audio(x); const c = x.slice(); asr.post({ type: 'audio', samples: c }, [c.buffer]); };
     src.connect(this.node);
     try { this.lock = await navigator.wakeLock?.request('screen'); } catch { /* غير مدعوم */ }
   },
   stop() { this.node?.disconnect(); this.stream?.getTracks().forEach(t => t.stop()); this.ctx?.close(); this.lock?.release?.(); this.ctx = this.stream = this.node = this.lock = null; $('mic')?.style.removeProperty('--lvl'); },
+};
+
+/* ---------- تسجيل التشخيص (اختياري من الإعدادات): صوت الجلسة وما سمعه المحرّك، يبقى على الجهاز ولا يُرسل إلا بمشاركة القارئ ---------- */
+const diag = { rec: null, MAX: 16000 * 360,
+  on() { return !!profiles.settings?.diag; },
+  begin(cursor) { this.rec = this.on() ? { at: new Date().toISOString(), cursor, page: M.page, hidden: S().hide, ua: navigator.userAgent, chunks: [], n: 0, log: [] } : null; },
+  audio(x) { const r = this.rec; if (!r || r.n >= this.MAX) return; const y = new Int16Array(x.length); for (let i = 0; i < x.length; i++) y[i] = Math.max(-32768, Math.min(32767, x[i] * 32767)); r.chunks.push(y); r.n += y.length; },
+  mark(type) { const r = this.rec; if (r) r.log.push({ type, at: r.n / 16000 }); },
+  words(m) { const r = this.rec; if (!r) return; const w = a => a && a.map(x => [x.text, +x.t0.toFixed(2), +x.t1.toFixed(2), x.voiced ? 1 : 0]);
+    r.log.push({ at: r.n / 16000, now: m.now, f: w(m.final), t: w(m.tentative), h: w(m.held), end: !!m.end, head: tracker.head, pos: tracker.pos }); },
+  files(sum) { const r = this.rec; if (!r || !r.n) return null; const pcm = new Int16Array(r.n); let o = 0; for (const c of r.chunks) { pcm.set(c, o); o += c.length; }
+    const h = new DataView(new ArrayBuffer(44)), s = (o, t) => [...t].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+    s(0, 'RIFF'); h.setUint32(4, 36 + pcm.byteLength, true); s(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, 16000, true); h.setUint32(28, 32000, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); s(36, 'data'); h.setUint32(40, pcm.byteLength, true);
+    const name = 'intisar-' + r.at.replace(/[:.]/g, '-').slice(0, 19);
+    const info = { ...r, chunks: undefined, n: undefined, seconds: r.n / 16000, result: sum && { ok: sum.ok, mistakes: sum.mistakes.map(m => ({ g: m.g, status: m.status, heard: m.heard, word: Q.text[Q.wordFlat[m.g]] })), extras: sum.extras, lo: sum.lo, hi: sum.hi } };
+    return [new File([h.buffer, pcm.buffer], name + '.wav', { type: 'audio/wav' }), new File([JSON.stringify(info)], name + '.json', { type: 'application/json' })]; },
+  async share(sum) { const f = this.files(sum); if (!f) return toast('لا يوجد تسجيل لهذه الجلسة');
+    try { if (navigator.canShare?.({ files: f })) return await navigator.share({ files: f, title: 'تسجيل تشخيص انتصار' }); } catch (e) { if (e.name === 'AbortError') return; }
+    for (const x of f) { const a = document.createElement('a'); a.href = URL.createObjectURL(x); a.download = x.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); } },
 };
 
 /* ---------- جلسة التسميع ---------- */
@@ -213,7 +233,7 @@ function updateDock() {
 function onWords(m) {
   const s = M.session; if (!s) return;
   if (s.search) return searchWords(m);
-  const r = tracker.feed(m.final, m.tentative, m.now + (m.end ? 5 : 0), m.held);
+  const r = tracker.feed(m.final, m.tentative, m.now + (m.end ? 5 : 0), m.held); diag.words(m);
   if (r.cutAt !== undefined) asr.post({ type: 'cut', t: r.cutAt }); else if (r.softAt !== undefined) asr.post({ type: 'soft', t: r.softAt, text: r.softText });      // نهاية آية بلا وقفة: نافذة التعرّف تبدأ بعدها
   if (m.end) { tracker.finish(); s.stopping?.(); }
   if (s.live) { if (!r.located) setStatus(r.unclear ? 'unclear' : 'locating', r.unclear ? 'warn' : 'live'); else setStatus(r.unclear ? 'unclear' : 'listening', r.unclear ? 'warn' : 'live'); }
@@ -221,13 +241,13 @@ function onWords(m) {
   paint(); updateDock();
   if (m.ms) window.__next.lastMs = m.ms, window.__next.lastWin = m.win;
 }
-function ensureSession() { if (M.session) return; tracker.reset(M.cursor ?? Q.firstWordOfPage(M.page)); M.session = { live: false, hidden: S().hide, startPage: M.page }; lastStatus = new Map(); }
+function ensureSession() { if (M.session) return; tracker.reset(M.cursor ?? Q.firstWordOfPage(M.page)); diag.begin(tracker.cursor); M.session = { live: false, hidden: S().hide, startPage: M.page }; lastStatus = new Map(); }
 async function startListening() {
   if (M.session?.live) return; player?.pause(); $('mic').classList.add('busy');
   try {
     await asr.load(); if (!M.open) return; ensureSession(); const s = M.session;
     if (tracker.located && Q.pageOfWord(Math.min(tracker.head, Q.W - 1)) !== M.page) tracker.moveTo(Q.firstWordOfPage(M.page));     // غُيّرت الصفحة أثناء التوقف: نبدأ من أولها
-    asr.onWords = onWords; asr.post({ type: 'start' }); await mic.start();
+    asr.onWords = onWords; asr.post({ type: 'start' }); diag.mark('start'); await mic.start();
     s.live = true; setStatus(tracker.located ? 'listening' : 'locating', 'live');
   } catch (err) {
     console.error(err);
@@ -238,7 +258,7 @@ async function startListening() {
 }
 function pauseListening() {
   const s = M.session; if (!s?.live) return Promise.resolve();
-  s.live = false; mic.stop(); setStatus('checking'); updateDock();
+  s.live = false; mic.stop(); diag.mark('pause'); setStatus('checking'); updateDock();
   return new Promise(res => { s.stopping = () => { s.stopping = null; setStatus('paused'); paint(); updateDock(); res(); }; asr.post({ type: 'stop' }); setTimeout(() => s.stopping?.(), 4000); });
 }
 async function endSession() {
@@ -272,8 +292,8 @@ function showSummary(sum, live) {
   const verdict = !sum.recited ? 'لم أسمع تلاوة بعد' : errors + sum.hint === 0 ? `ما شاء الله، ${nWords(sum.recited)} دون خطأ` : `سُمّعت ${nWords(sum.recited)}. هذه مواضع تستحق المراجعة`;
   sheet(`<h3>${live ? 'الأخطاء حتى الآن' : 'نتيجة التسميع'}${M.exam && !live ? ' <span class="tag">تقييم تجريبي</span>' : ''}</h3><p class="muted">${sum.recited ? rangeLabel(sum.lo, sum.hi) : ''}</p><p class="verdict">${verdict}</p>${statsHTML(sum)}
     <div style="margin-top:.8rem">${mistakesHTML(sum.mistakes, sum.extras, sum.skipped)}</div>
-    <div class="stack">${live ? '' : '<button class="btn line wide" id="sum-again">إعادة المقطع</button>'}<button class="btn gold wide" id="sum-ok">${live ? 'متابعة' : 'تمّ'}</button></div>`, (body, close) => {
-    body.querySelector('#sum-ok').onclick = () => close();
+    <div class="stack">${!live && diag.rec?.n ? '<button class="btn line wide" id="sum-diag">مشاركة تسجيل التشخيص</button>' : ''}${live ? '' : '<button class="btn line wide" id="sum-again">إعادة المقطع</button>'}<button class="btn gold wide" id="sum-ok">${live ? 'متابعة' : 'تمّ'}</button></div>`, (body, close) => {
+    body.querySelector('#sum-ok').onclick = () => close(); const dg = body.querySelector('#sum-diag'); if (dg) dg.onclick = () => diag.share(sum);
     const again = body.querySelector('#sum-again'); if (again) again.onclick = () => { close(); M.cursor = Q.verseWord[Q.wordVerse[sum.lo]]; gotoWord(M.cursor); paint(); toast('سأتابعك من بداية المقطع. اضغط الميكروفون'); };
   });
 }

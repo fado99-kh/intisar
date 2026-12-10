@@ -38,7 +38,7 @@ export function renderSettings(host, nav, redraw) {
     <h3>أفراد العائلة</h3>
     <div class="card group"><button class="row" id="s-switch"><div>تبديل المستخدم<small>${ar(profiles.list.length)} ${profiles.list.length === 1 ? 'ملف' : 'ملفات'} على هذا الجهاز</small></div></button>
       <button class="row" id="s-add">إضافة فرد جديد</button><button class="row" id="s-del" style="color:var(--bad)">حذف ملفي من هذا الجهاز</button></div>
-    <div class="card group"><button class="row" id="s-offline"><div style="flex:1">العمل بلا إنترنت<small id="s-off-st">جارٍ الفحص…</small></div><span class="end" id="s-off-go"></span></button><button class="row" id="s-about">الخصوصية والمصادر</button></div>
+    <div class="card group"><div class="row"><div>تسجيل التسميع للتشخيص<small>يحفظ صوت آخر جلسة تسميع على هذا الجهاز فقط، لتشاركه إن ظهر خطأ في السمع</small></div><span class="end">${sw('s-diag', s.diag)}</span></div><button class="row" id="s-offline"><div style="flex:1">العمل بلا إنترنت<small id="s-off-st">جارٍ الفحص…</small></div><span class="end" id="s-off-go"></span></button><button class="row" id="s-about">الخصوصية والمصادر</button></div>
     <p class="soon">انتصار · نسخة معاينة المرحلة الثانية${local ? ' · محلي' : ''}</p><input type="file" id="s-file" accept=".intisar,.json,application/json" hidden>`;
   stagger(host);
   const offSt = async () => { const el = $('s-off-st'); if (!el) return; if (!offline.supported()) { el.textContent = 'غير مدعوم في هذا المتصفح'; return; } const s = await offline.status();
@@ -56,6 +56,7 @@ export function renderSettings(host, nav, redraw) {
   $('s-place').onclick = () => placeSheet().then(ok => ok && redraw());
   wireSeg('s-adj', async v => { await profiles.saveSettings({ hijriAdj: +v }); $('s-hij').textContent = hijri(new Date(), +v); });
   wireSw('s-lock', v => profiles.saveSettings({ lockOnOpen: v }));
+  wireSw('s-diag', v => profiles.saveSettings({ diag: v }));
   $('s-export').onclick = async () => { const pw = await promptSheet('نسخة احتياطية', 'كلمة سر لتشفير الملف (اختيارية). إن وضعتها فلن يُفتح الملف بدونها.', { type: 'password', ok: 'حفظ الملف', optional: true }); if (pw === null) return;
     const d = new Date(), name = `intisar-${me.name}-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.intisar`;
     if (await platform.saveFile(await profiles.export(pw), name)) { await profiles.saveSettings({ lastBackup: Date.now() }); toast('حُفظت النسخة الاحتياطية'); } };
