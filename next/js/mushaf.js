@@ -23,7 +23,7 @@ export async function openMushaf(host, mode, navFn, opts = {}) {
   host.innerHTML = `<div class="mushaf" id="mushaf">
     <header class="m-top"><button class="round" id="m-back" aria-label="رجوع">${svg('back')}</button><button class="m-where" id="m-where" aria-label="الفهرس"><b id="m-sura">&nbsp;</b><small id="m-meta">&nbsp;</small></button><button class="round" id="m-opts" aria-label="العرض والسجل">${svg('view')}</button></header>
     <span class="seg m-modes" id="m-modes" style="--n:3;--k:${MODES.findIndex(m => m[0] === mode)}"><i></i>${MODES.map(m => `<button data-m="${m[0]}" aria-pressed="${m[0] === mode}">${m[1]}</button>`).join('')}</span>
-    <div class="m-stage" id="m-stage"><div class="page" id="page"></div></div>
+    <div class="m-stage" id="m-stage"><div class="page" id="page"></div><div class="m-rail" id="m-rail" hidden><button class="m-knob" id="m-knob" aria-label="تمرير تلقائي: اسحب للأسفل لتزيد السرعة"><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg><b id="m-spd"></b></button></div></div>
     <footer class="m-dock">
       <div class="m-load" id="m-load" hidden><span>تجهيز السمع على جهازك (مرة واحدة)…</span><div class="bar"><i id="m-fill"></i></div></div>
       <div class="m-chips"><button class="chip" id="h-chip" hidden></button><button class="chip gold" id="h-end" hidden>إنهاء وعرض النتيجة</button></div>
@@ -38,12 +38,12 @@ export async function openMushaf(host, mode, navFn, opts = {}) {
   try { await document.fonts.load('40px Hafs', 'بسم'); } catch { /* */ }
   if (M.exam) { M.exam.prevHide = S().hide; S().hide = true; }        // امتحان التسميع: الآيات مخفية لهذه الزيارة فقط
   if (!M.open || !$('mushaf')) return;
-  player ||= new Player({ Q, page: () => M.page, goto: p => goto(p), paint: () => paint(),
+  player ||= new Player({ Q, page: () => M.page, goto: p => { if (!scrollMode()) goto(p); }, paint: () => paint(),
     ui: (playing, busy) => { const b = $('pl-play'); if (!b) return; b.classList.toggle('on', playing); b.classList.toggle('busy', busy); b.setAttribute('aria-label', playing ? 'إيقاف مؤقت' : 'تشغيل'); $('pl-ic').firstChild.setAttribute('d', IC[playing ? 'pause' : 'play']); },
     repeat: f => { const el = $('pl-rep'); if (!el) return; el.hidden = !f; if (f) $('pl-rep-t').textContent = `تكرار الآية ${ar(Q.verses[f.vi][1])}: ${ar(f.n)} من ${ar(f.total)}`; },
     info: (line, where) => { if (M.mode === 'listen' && $('m-status')) { $('m-status').textContent = `${where} · ${line}`; $('m-status').className = 'm-status'; } } });
   M.player = player;                                                   // للفحص الآلي
-  M.page = clampP(opts.page ?? store.data.last.page); tracker.reset(Q.firstWordOfPage(M.page)); wire();
+  M.page = clampP(opts.page ?? store.data.last.page); tracker.reset(firstWord()); wire();
   if (opts.word != null) { M.cursor = Q.verseWord[Q.wordVerse[opts.word]]; M.focus = opts.word; M.page = Q.pageOfWord(opts.word); }
   renderPage(0); await enterMode(mode);
   window.__next.mushaf = { M, store, tracker, asr, player, goto, endSession, startListening, pauseListening, setMode, feedUrl: async (url, speed) => feedAudio(await (await fetch(url)).arrayBuffer(), speed) };
@@ -59,7 +59,8 @@ export async function closeMushaf() {
 function wire() {
   $('m-back').onclick = () => nav('home'); $('m-where').onclick = $('r-idx').onclick = indexSheet; $('m-opts').onclick = viewSheet;
   $('m-modes').onclick = e => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); };
-  $('r-next').onclick = () => goto(M.page + 1); $('r-prev').onclick = () => goto(M.page - 1);
+  $('r-next').onclick = () => (scrollMode() ? gotoSura(curSura + 1) : goto(M.page + 1)); $('r-prev').onclick = () => (scrollMode() ? gotoSura(curSura - 1) : goto(M.page - 1));
+  pageEl.addEventListener('scroll', onScroll, { passive: true }); auto.wire();
   $('pl-play').onclick = () => (player.playing ? player.pause() : player.play()); $('pl-next').onclick = () => player.skip(1); $('pl-prev').onclick = () => player.skip(-1); $('pl-opts').onclick = () => player.options(); $('pl-rep-go').onclick = () => player.endRepeat(true); $('pl-rep-stop').onclick = () => player.endRepeat(false);
   $('mic').onclick = () => (M.session?.live ? (M.session.search ? stopSearch() : pauseListening()) : startListening());
   $('h-hide').onclick = () => { const st = S(); st.hide = !st.hide; store.save(); if (M.session) M.session.hidden = M.session.hidden || st.hide; paint(); updateDock(); if (!M.session) idleStatus(); };
@@ -69,16 +70,17 @@ function wire() {
   pageEl.addEventListener('click', onTap);
   let sx = 0, sy = 0, st = 0, on = false; const stage = $('m-stage');
   stage.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; st = Date.now(); on = true; });
-  stage.addEventListener('pointerup', e => { if (!on) return; on = false; const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - st < 700) { swiped = Date.now(); goto(M.page + (dx > 0 ? 1 : -1)); } });
+  stage.addEventListener('pointerup', e => { if (!on) return; on = false; if (scrollMode()) return; const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - st < 700) { swiped = Date.now(); goto(M.page + (dx > 0 ? 1 : -1)); } });
   stage.addEventListener('pointercancel', () => { on = false; });
 }
 addEventListener('resize', () => { if (M.open && pageEl && Q) fit(); });
-addEventListener('keydown', e => { if (!M.open || !Q || !pageEl || $('app').classList.contains('sheet-open') || e.target.tagName === 'INPUT') return; if (e.key === 'ArrowLeft') goto(M.page + 1); if (e.key === 'ArrowRight') goto(M.page - 1); });
+addEventListener('pointerup', () => { auto.held = false; }); addEventListener('pointercancel', () => { auto.held = false; });
+addEventListener('keydown', e => { if (!M.open || !Q || !pageEl || $('app').classList.contains('sheet-open') || e.target.tagName === 'INPUT') return; if (scrollMode()) { if (e.key === 'ArrowLeft') gotoSura(curSura + 1); if (e.key === 'ArrowRight') gotoSura(curSura - 1); return; } if (e.key === 'ArrowLeft') goto(M.page + 1); if (e.key === 'ArrowRight') goto(M.page - 1); });
 
 async function enterMode(mode) {
   M.mode = mode; const el = $('m-modes'); [...el.querySelectorAll('button')].forEach((b, i) => { const on = b.dataset.m === mode; b.setAttribute('aria-pressed', on); if (on) el.style.setProperty('--k', i); });
-  if (mode === 'listen') { $('m-status').textContent = '…'; try { await player.open(M.cursor != null ? Q.wordVerse[M.cursor] : undefined); } catch { toast('تعذّر تحميل قائمة القرّاء. تأكد من الاتصال أول مرة'); } }
-  updateDock(); if (mode !== 'listen') idleStatus(); paint();
+  if (mode === 'listen') { $('m-status').textContent = '…'; try { await player.open(Q.wordVerse[M.cursor ?? firstWord()]); } catch { toast('تعذّر تحميل قائمة القرّاء. تأكد من الاتصال أول مرة'); } }
+  updateDock(); if (mode !== 'listen') idleStatus(); paint(); auto.show();
 }
 export async function setMode(mode) {
   if (mode === M.mode) return;
@@ -97,22 +99,90 @@ function lineWidths(p) {
 }
 function fit() {
   if (S().layout === 'flow') { pageEl.style.removeProperty('--fs'); return; }
+  if (scrollMode()) {                                            // خط واحد للسورة كلها: على عرض أطول سطر فيها (كما في صفحة المصحف)
+    const cs = getComputedStyle(pageEl), iw = pageEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); let max = 1;
+    for (const b of suraBlocks(curSura)) { const w = lineWidths(b.p); for (const i of b.idx) if (w[i] > max) max = w[i]; }
+    pageEl.style.setProperty('--fs', Math.min(iw / max * 100, 46).toFixed(2) + 'px'); return; }
   const w = lineWidths(M.page), max = Math.max(...w), n = Q.pages[M.page - 1].length, cs = getComputedStyle(pageEl);
   const iw = pageEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), ih = pageEl.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   pageEl.style.setProperty('--fs', Math.min(iw / max * 100, ih / (Math.max(n, 9) * 1.78), 46).toFixed(2) + 'px');
 }
-function renderPage(dir) {
-  const p = M.page, lines = Q.pages[p - 1], flow = S().layout === 'flow', w = lineWidths(p), sorted = w.filter(Boolean).sort((a, b) => a - b), median = sorted[sorted.length >> 1] || 1;
+/* ---------- التمرير العمودي: كل سورة وحدها (طلب فؤاد بدل التقليب يميناً ويساراً) ---------- */
+const scrollMode = () => S().scroll !== false;
+/** أول كلمة في الصفحة الظاهرة، ومن السورة المعروضة إن كانت الصفحة تجمع أكثر من سورة (٦٠٤) */
+const firstWord = () => { const g = Q.firstWordOfPage(M.page); return scrollMode() && curSura ? Math.max(g, Q.verseWord[Q.suraVerse[curSura]]) : g; };
+let curSura = 0, scrollRaf = 0;
+const blockCache = new Map();
+/** صفحات السورة وأسطرها منها فقط (رأس السورة والبسملة معها). سور المدينة تبدأ بسطر جديد فلا يختلط سطر بسورتين */
+function suraBlocks(s) {
+  if (blockCache.has(s)) return blockCache.get(s);
+  const v0 = Q.suraVerse[s], v1 = (s < 114 ? Q.suraVerse[s + 1] : Q.V) - 1, p0 = Math.max(1, Q.pageOfWord(Q.verseWord[v0]) - 1), p1 = Q.pageOfWord(Q.verseWord[v1 + 1] - 1), out = [];
+  for (let p = p0; p <= p1; p++) { let cur = 0; const idx = []; Q.pages[p - 1].forEach((l, i) => { if (!l) return; if (l[0] === 's') cur = l[1]; else if (l[0] !== 'b') cur = Q.verses[Q.flatVerse[l[0]]][0]; if (cur === s) idx.push(i); }); if (idx.length) out.push({ p, idx }); }
+  blockCache.set(s, out); return out;
+}
+function renderSura(s, opts = {}) {
+  s = Math.max(1, Math.min(114, s)); curSura = s; auto.stop();
+  const flow = S().layout === 'flow', blocks = suraBlocks(s), nx = s < 114 ? Q.suras[s].name : '';
   let h = '';
-  lines.forEach((l, i) => {
-    if (!l) return;
-    if (l[0] === 's') { h += `<div class="line head">سورة ${Q.suras[l[1] - 1].name}</div>`; return; }
-    if (l[0] === 'b') { h += `<div class="line basmala">${BASMALA()}</div>`; return; }
+  for (const b of blocks) h += `<section class="pg" data-p="${b.p}">${linesHTML(b.p, b.idx)}<div class="pg-n">${ar(b.p)}</div></section>`;
+  h += s < 114 ? `<button class="btn gold wide next-sura" id="m-nexts" data-s="${s + 1}"><small>السورة التالية</small>سورة ${nx}</button>` : '<p class="sura-end">خُتم المصحف</p>';
+  pageEl.innerHTML = h; pageEl.classList.add('scroll'); pageEl.classList.toggle('flow', flow); pageEl.classList.remove('few', 'turn-fwd', 'turn-back'); pageEl.style.setProperty('--qsize', S().size + 'px');
+  wordEls = new Map(); pageEl.querySelectorAll('.w').forEach(el => wordEls.set(+el.dataset.g, el));
+  $('m-nexts')?.addEventListener('click', e => { e.stopPropagation(); gotoSura(s + 1); });
+  fit(); paint();
+  const target = opts.word != null ? wordEls.get(opts.word) : opts.page ? pageEl.querySelector(`.pg[data-p="${opts.page}"]`) : null;
+  pageEl.scrollTop = 0; if (target) { if (opts.word != null) center(target, pageEl); else pageEl.scrollTop = target.offsetTop - 6; }
+  if (!blocks.some(b => b.p === M.page)) M.page = blocks[0].p;
+  onScroll(true);
+}
+function gotoSura(s) { if (s < 1 || s > 114) return; M.focus = null; renderSura(s); M.page = suraBlocks(curSura)[0].p; header(); store.data.last.page = M.page; store.save(); }
+/** الصفحة الظاهرة في أعلى الثلث الأول: للعنوان وآخر موضع قراءة */
+function onScroll(now) {
+  if (!scrollMode() || !pageEl) return; if (scrollRaf && now !== true) return;
+  const run = () => { scrollRaf = 0; if (!pageEl) return; const top = pageEl.scrollTop + pageEl.clientHeight / 3; let p = M.page;
+    for (const el of pageEl.querySelectorAll('.pg')) { if (el.offsetTop <= top) p = +el.dataset.p; else break; }
+    if (p !== M.page || now === true) { M.page = p; header(); store.data.last.page = p; store.save(); } };
+  if (now === true) run(); else scrollRaf = requestAnimationFrame(run);
+}
+/* شريط التمرير التلقائي: اسحب المقبض للأسفل، وكلما سحبته أكثر أسرع النزول. يبقى حيث تركته؛ أعده للأعلى أو المسه ليتوقف */
+const auto = { v: 0, r: 0, pos: 0, raf: 0, held: false,
+  show() { const rail = $('m-rail'); if (!rail) return; rail.hidden = !(scrollMode() && M.mode === 'read'); pageEl?.classList.toggle('railed', !rail.hidden); if (rail.hidden) this.stop(); if (scrollMode() && pageEl) fit(); },
+  set(r) { this.r = Math.max(0, Math.min(1, r)); const knob = $('m-knob'), rail = $('m-rail'); if (!knob) return;
+    const H = rail.clientHeight - knob.offsetHeight; knob.style.transform = `translateY(${(this.r * H).toFixed(1)}px)`;
+    this.v = this.r < 0.04 ? 0 : 4 + this.r * this.r * 110;        // بكسل/ثانية: من سطر كل ١٠ث تقريباً إلى قراءة سريعة
+    const lvl = this.v ? Math.max(1, Math.round(this.r * 10)) : 0; $('m-spd').textContent = lvl ? ar(lvl) : ''; rail.classList.toggle('on', !!lvl);
+    if (this.v && !this.raf) { this.pos = pageEl.scrollTop; let last = performance.now(); const step = t => { if (!this.v || !pageEl) { this.raf = 0; return; }
+        const dt = Math.min(0.1, (t - last) / 1000); last = t;
+        if (Math.abs(pageEl.scrollTop - this.pos) > 3) this.pos = pageEl.scrollTop;    // القارئ مرّر بيده: نكمل من موضعه
+        if (!this.held) { this.pos += this.v * dt; pageEl.scrollTop = this.pos; }
+        if (pageEl.scrollTop + pageEl.clientHeight >= pageEl.scrollHeight - 2) { this.stop(); return; }
+        this.raf = requestAnimationFrame(step); };
+      this.raf = requestAnimationFrame(step); } },
+  stop() { this.v = 0; cancelAnimationFrame(this.raf); this.raf = 0; if ($('m-knob')) this.set(0); },
+  wire() { const knob = $('m-knob'), rail = $('m-rail'); let y0 = 0, r0 = 0, moved = false, id = null;
+    knob.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); id = e.pointerId; try { knob.setPointerCapture(id); } catch { /* */ } y0 = e.clientY; r0 = this.r; moved = false; knob.classList.add('drag'); });
+    knob.addEventListener('pointermove', e => { if (e.pointerId !== id) return; const H = rail.clientHeight - knob.offsetHeight, dy = e.clientY - y0; if (Math.abs(dy) > 4) moved = true; if (moved) this.set(r0 + dy / H); });
+    const up = e => { if (e.pointerId !== id) return; id = null; knob.classList.remove('drag'); if (!moved && this.r > 0) this.stop(); };
+    knob.addEventListener('pointerup', up); knob.addEventListener('pointercancel', up);
+    pageEl.addEventListener('pointerdown', () => { this.held = true; }); },
+};
+function linesHTML(p, idx) {
+  const lines = Q.pages[p - 1], flow = S().layout === 'flow', w = lineWidths(p), sorted = w.filter(Boolean).sort((a, b) => a - b), median = sorted[sorted.length >> 1] || 1;
+  let h = '';
+  for (const i of idx ?? lines.keys()) { const l = lines[i];
+    if (!l) continue;
+    if (l[0] === 's') { h += `<div class="line head">سورة ${Q.suras[l[1] - 1].name}</div>`; continue; }
+    if (l[0] === 'b') { h += `<div class="line basmala">${BASMALA()}</div>`; continue; }
     h += `<div class="line${!flow && (p <= 2 || w[i] < median * 0.84) ? ' center' : ''}">`;
     for (let f = l[0]; f <= l[1]; f++) { const g = Q.flatWord[f]; h += g >= 0 ? `<span class="w" data-g="${g}">${Q.text[f]}</span>` : `<span class="e" data-v="${Q.flatVerse[f]}">${arQ(Q.verses[Q.flatVerse[f]][1])}</span>`; if (flow) h += ' '; }
     h += '</div>';
-  });
-  pageEl.innerHTML = h; pageEl.classList.toggle('flow', flow); pageEl.classList.toggle('few', !flow && lines.length < 12); pageEl.style.setProperty('--qsize', S().size + 'px');
+  }
+  return h;
+}
+function renderPage(dir) {
+  if (scrollMode()) { const f = M.focus ?? M.cursor; renderSura(f != null && Q.pageOfWord(f) === M.page ? Q.verses[Q.wordVerse[f]][0] : Q.suraOfPage(M.page), f != null && Q.pageOfWord(f) === M.page ? { word: f } : { page: M.page }); return; }
+  const p = M.page, lines = Q.pages[p - 1], flow = S().layout === 'flow';
+  pageEl.innerHTML = linesHTML(p); pageEl.classList.remove('scroll'); pageEl.classList.toggle('flow', flow); pageEl.classList.toggle('few', !flow && lines.length < 12); pageEl.style.setProperty('--qsize', S().size + 'px');
   wordEls = new Map(); pageEl.querySelectorAll('.w').forEach(el => wordEls.set(+el.dataset.g, el));
   if (dir) { pageEl.classList.remove('turn-fwd', 'turn-back'); void pageEl.offsetWidth; pageEl.classList.add(dir > 0 ? 'turn-fwd' : 'turn-back'); }
   if (flow) pageEl.scrollTop = 0;
@@ -120,18 +190,26 @@ function renderPage(dir) {
   store.data.last.page = p; store.save();
 }
 function header() {
-  const p = M.page, first = Q.pageFirst[p - 1], f = M.focus, s = f != null && Q.pageOfWord(f) === p ? Q.verses[Q.wordVerse[f]][0] : Q.suraOfPage(p);
+  const p = M.page, first = Q.pageFirst[p - 1], f = M.focus, s = scrollMode() && curSura ? curSura : f != null && Q.pageOfWord(f) === p ? Q.verses[Q.wordVerse[f]][0] : Q.suraOfPage(p);
   $('m-sura').textContent = `سورة ${Q.suras[s - 1].name}`; $('m-meta').textContent = `صفحة ${ar(p)} · الجزء ${ar(Q.juzOfFlat(first))}`;
-  $('r-prev').disabled = p <= 1; $('r-next').disabled = p >= 604;
+  const sc = scrollMode(); $('r-prev').textContent = sc ? 'السورة السابقة' : 'السابقة'; $('r-next').textContent = sc ? 'السورة التالية' : 'التالية';
+  $('r-prev').disabled = sc ? curSura <= 1 : p <= 1; $('r-next').disabled = sc ? curSura >= 114 : p >= 604;
 }
-function goto(p, dir) { p = clampP(p); if (p === M.page && dir !== 0) return; const d = dir ?? (p > M.page ? 1 : -1); M.page = p; if (M.focus != null && Q.pageOfWord(M.focus) !== p) M.focus = null; renderPage(d); }
-function gotoWord(g, flash) { const p = Q.pageOfWord(g); M.focus = g; if (p !== M.page) goto(p); else header(); if (flash || S().layout === 'flow') center(wordEls.get(g), pageEl); }
+function goto(p, dir) { p = clampP(p);
+  if (scrollMode()) { const el = pageEl.querySelector(`.pg[data-p="${p}"]`); if (el && curSura === Q.suraOfPage(p)) { pageEl.scrollTop = el.offsetTop - 6; onScroll(true); } else { M.page = p; M.focus = null; renderSura(Q.suraOfPage(p), { page: p }); } return; }
+  if (p === M.page && dir !== 0) return; const d = dir ?? (p > M.page ? 1 : -1); M.page = p; if (M.focus != null && Q.pageOfWord(M.focus) !== p) M.focus = null; renderPage(d); }
+function gotoWord(g, flash) { const p = Q.pageOfWord(g); M.focus = g;
+  if (scrollMode()) { const s = Q.verses[Q.wordVerse[g]][0]; if (s !== curSura || !wordEls.has(g)) renderSura(s, { word: g }); else center(wordEls.get(g), pageEl, !!flash); onScroll(true); return; }
+  if (p !== M.page) goto(p); else header(); if (flash || S().layout === 'flow') center(wordEls.get(g), pageEl); }
 
 function paint() {
   if (!pageEl || !Q) return;
   const s = M.session?.search ? null : M.session, hide = hiding(), heat = S().heat;
   pageEl.classList.toggle('session', !!s && !hide); pageEl.classList.toggle('hide', hide); pageEl.classList.toggle('heat', heat && !s);
   const head = s ? tracker.head : -1, extraAt = new Set();
+  if (scrollMode()) {                                              // التسميع أو التلاوة دخلا السورة التالية: نعرضها
+    const want = head >= 0 && s?.live ? head : player?.playing && player.state ? Q.verseWord[player.state.vi] : -1;
+    if (want >= 0 && want < Q.W && !wordEls.has(want)) { renderSura(Q.verses[Q.wordVerse[want]][0], { word: want }); return; } }
   if (s) { for (const e of tracker.extras) extraAt.add(e.at); for (const e of tracker.previewExtras) extraAt.add(e.at); }
   const pl = player && (M.mode === 'listen' || player.playing) ? player.state : null;
   for (const [g, el] of wordEls) {
@@ -149,8 +227,11 @@ function paint() {
     if (el.className !== c) el.className = c;
   }
   if (!s) lastStatus = new Map();
-  if (S().layout === 'flow' && s?.live) center(wordEls.get(head), pageEl, true);
+  if ((S().layout === 'flow' || scrollMode()) && s?.live) center(wordEls.get(head), pageEl, true);
+  if (scrollMode() && pl && player.playing && pl.vi !== followVi) { followVi = pl.vi; const el = wordEls.get(pl.g >= 0 ? pl.g : Q.verseWord[pl.vi]), b = el && pageEl.getBoundingClientRect(), a = el && el.getBoundingClientRect();
+    if (el && (a.top < b.top + b.height * 0.12 || a.bottom > b.top + b.height * 0.8)) center(el, pageEl, true); }   // الآية المتلوّة تبقى ظاهرة
 }
+let followVi = -1;
 
 /* ---------- السمع: العامل والمايك (نفس مسار النسخة الحالية) ---------- */
 const asr = {
@@ -215,10 +296,10 @@ const diag = { rec: null, MAX: 16000 * 360,
 };
 
 /* ---------- جلسة التسميع ---------- */
-const STATUS = { read: 'اسحب لتقليب الصفحات، والمس أي آية لخياراتها', idle: 'اضغط الميكروفون واقرأ من أي موضع', idleHide: 'الآيات مخفية. اضغط الميكروفون وسمّع من حفظك',
+const STATUS = { read: 'اسحب لتقليب الصفحات، والمس أي آية لخياراتها', readScroll: 'مرّر للأعلى والأسفل. الشريط الجانبي يمرّر وحده', idle: 'اضغط الميكروفون واقرأ من أي موضع', idleHide: 'الآيات مخفية. اضغط الميكروفون وسمّع من حفظك',
   listening: 'أسمعك…', locating: 'أسمعك… أبحث عن موضع التلاوة', unclear: 'لم أسمع بوضوح، أعد من فضلك', paused: 'توقّف مؤقت', checking: 'لحظة…', search: 'اقرأ الآية التي تبحث عنها…' };
 function setStatus(key, cls = '') { const s = $('m-status'); if (!s) return; s.textContent = STATUS[key] ?? key; s.className = 'm-status ' + cls; }
-function idleStatus() { if (M.mode === 'listen') return player.refresh(); setStatus(M.mode === 'read' ? 'read' : S().hide ? 'idleHide' : 'idle'); }
+function idleStatus() { if (M.mode === 'listen') return player.refresh(); setStatus(M.mode === 'read' ? (scrollMode() ? 'readScroll' : 'read') : S().hide ? 'idleHide' : 'idle'); }
 function mistakeCount() { if (!M.session) return 0; let n = tracker.extras.length + tracker.previewExtras.length; const seen = new Set(); for (const m of [tracker.sealed, tracker.preview]) for (const [g, s] of m) if (!seen.has(g) && s.status !== 'ok') { seen.add(g); n++; } return n; }
 function updateDock() {
   if (!$('mushaf')) return; const s = M.session, live = !!s?.live, m = M.mode, real = !!s && !s.search;
@@ -241,12 +322,14 @@ function onWords(m) {
   paint(); updateDock();
   if (m.ms) window.__next.lastMs = m.ms, window.__next.lastWin = m.win;
 }
-function ensureSession() { if (M.session) return; tracker.reset(M.cursor ?? Q.firstWordOfPage(M.page)); diag.begin(tracker.cursor); M.session = { live: false, hidden: S().hide, startPage: M.page }; lastStatus = new Map(); }
+function ensureSession() { if (M.session) return; tracker.reset(M.cursor ?? firstWord()); diag.begin(tracker.cursor); M.session = { live: false, hidden: S().hide, startPage: M.page }; lastStatus = new Map(); }
 async function startListening() {
   if (M.session?.live) return; player?.pause(); $('mic').classList.add('busy');
   try {
     await asr.load(); if (!M.open) return; ensureSession(); const s = M.session;
-    if (tracker.located && Q.pageOfWord(Math.min(tracker.head, Q.W - 1)) !== M.page) tracker.moveTo(Q.firstWordOfPage(M.page));     // غُيّرت الصفحة أثناء التوقف: نبدأ من أولها
+    if (scrollMode()) { if (tracker.located) { const b = pageEl.getBoundingClientRect(), el = wordEls.get(Math.min(tracker.head, Q.W - 1)), r = el?.getBoundingClientRect();   // مُرِّر بعيداً أثناء التوقف: نبدأ من أول سطر ظاهر
+        if (!r || r.bottom < b.top || r.top > b.bottom) { const v = [...wordEls].find(([, e]) => e.getBoundingClientRect().top >= b.top - 2); if (v) tracker.moveTo(Q.verseWord[Q.wordVerse[v[0]]]); } } }
+    else if (tracker.located && Q.pageOfWord(Math.min(tracker.head, Q.W - 1)) !== M.page) tracker.moveTo(firstWord());     // غُيّرت الصفحة أثناء التوقف: نبدأ من أولها
     asr.onWords = onWords; asr.post({ type: 'start' }); diag.mark('start'); await mic.start();
     s.live = true; setStatus(tracker.located ? 'listening' : 'locating', 'live');
   } catch (err) {
@@ -265,7 +348,7 @@ async function endSession() {
   const s = M.session; if (!s) return; await pauseListening();
   const sum = tracker.summary();
   if (sum.recited) { store.addSession(sum, s.hidden, Q); showSummary(sum, false); if (M.exam) { try { await M.exam.onDone?.(sum); } catch { /* */ } } }
-  M.session = null; M.cursor = null; tracker.reset(Q.firstWordOfPage(M.page)); idleStatus(); paint(); updateDock();
+  M.session = null; M.cursor = null; tracker.reset(firstWord()); idleStatus(); paint(); updateDock();
 }
 const ayahHTML = (vi, marks = {}) => { let h = ''; for (let g = Q.verseWord[vi]; g < Q.verseWord[vi + 1]; g++) h += `<span class="w ${marks[g] || ''}">${Q.text[Q.wordFlat[g]]}</span> `; return h + `<span class="e">${arQ(Q.verses[vi][1])}</span>`; };
 const verseLabel = vi => `سورة ${Q.suras[Q.verses[vi][0] - 1].name}، الآية ${ar(Q.verses[vi][1])}`;
@@ -367,7 +450,7 @@ function stopSearch(msg) { const s = M.session; if (!s?.search) return; clearTim
 function searchWords(m) {
   const s = M.session; for (const w of m.final) s.words.push(w.text);
   const hyp = s.words.concat(m.tentative.slice(0, -1).map(w => w.text)); if (hyp.length < 3) return;
-  const g = tracker.locate(hyp, Q.firstWordOfPage(M.page)); if (g < 0) { if (s.words.length > 14) s.words.splice(0, 6); return; }
+  const g = tracker.locate(hyp, firstWord()); if (g < 0) { if (s.words.length > 14) s.words.splice(0, 6); return; }
   stopSearch(); const vi = Q.wordVerse[g]; M.cursor = Q.verseWord[vi]; gotoWord(g); paint(); toast(verseLabel(vi));
 }
 
@@ -377,11 +460,13 @@ function viewSheet() {
   sheet('<h3>العرض</h3><div id="vw"></div>', (s, close) => {
     const host = s.querySelector('#vw'), sw = (id, on) => `<button class="switch" role="switch" data-sw="${id}" aria-checked="${!!on}"></button>`;
     const draw = () => { const st = S(); host.innerHTML = `<div class="card group"><div class="row">طريقة العرض<span class="end"><span class="seg" style="--n:2;--k:${st.layout === 'flow' ? 1 : 0}"><i></i><button data-layout="page" aria-pressed="${st.layout !== 'flow'}">صفحة المصحف</button><button data-layout="flow" aria-pressed="${st.layout === 'flow'}">خط كبير</button></span></span></div>
+        <div class="row">التنقّل<span class="end"><span class="seg" style="--n:2;--k:${st.scroll !== false ? 0 : 1}"><i></i><button data-scroll="1" aria-pressed="${st.scroll !== false}">تمرير لأسفل</button><button data-scroll="0" aria-pressed="${st.scroll === false}">تقليب صفحات</button></span></span></div>
         ${st.layout === 'flow' ? `<div class="row"><span>حجم الخط</span><span class="end stepper"><button data-size="-2" aria-label="أصغر">−</button><b style="font-family:Hafs;font-size:${st.size}px;line-height:1.5">بِسۡمِ ٱللَّهِ</b><button data-size="2" aria-label="أكبر">+</button></span></div>` : '<div class="row"><small>الصفحة مطابقة لمصحف المدينة: ١٥ سطراً و٦٠٤ صفحات.</small></div>'}</div>
       <div class="card group"><div class="row"><div>تظليل مواضع الأخطاء السابقة<small>تُلوَّن الكلمات التي تكرّر فيها الخطأ</small></div><span class="end">${sw('heat', st.heat)}</span></div>
         <div class="row"><div>إخفاء الآيات عند الحفظ<small>تنكشف كل كلمة حين تُقرأ صحيحة</small></div><span class="end">${sw('hide', st.hide)}</span></div></div>
       <div class="stack"><button class="btn line wide" id="vw-hist">سجلّ التسميع والأخطاء</button>${new URLSearchParams(location.search).has('test') ? '<button class="btn line wide" id="vw-file">تجربة بملف صوتي</button>' : ''}<button class="btn gold wide" id="vw-ok">تمّ</button></div>`; };
-    host.onclick = e => { const st = S(), t = e.target, b = t.closest('[data-sw]'), ly = t.closest('[data-layout]'), sz = t.closest('[data-size]');
+    host.onclick = e => { const st = S(), t = e.target, b = t.closest('[data-sw]'), ly = t.closest('[data-layout]'), sz = t.closest('[data-size]'), sc = t.closest('[data-scroll]');
+      if (sc) { st.scroll = sc.dataset.scroll === '1'; store.save(); draw(); renderPage(0); auto.show(); if (!M.session) idleStatus(); return; }
       if (b) { st[b.dataset.sw] = !st[b.dataset.sw]; b.setAttribute('aria-checked', st[b.dataset.sw]); store.save(); paint(); updateDock(); if (!M.session) idleStatus(); }
       else if (ly) { st.layout = ly.dataset.layout; store.save(); draw(); renderPage(0); }
       else if (sz) { st.size = Math.max(22, Math.min(48, st.size + +sz.dataset.size)); store.save(); draw(); renderPage(0); }
