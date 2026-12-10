@@ -1,7 +1,7 @@
 // قسما أوقات الصلاة والقبلة. الحساب كله على الجهاز.
 import { gdate, $, ar, esc, sheet, toast, stagger } from './ui.js';
 import { profiles } from './profile.js';
-import { NAMES, METHODS, HIGH, timesFor, nextPrayer, clock, qiblaBearing } from './prayer.js';
+import { NAMES, METHODS, HIGH, timesFor, nextPrayer, prayerNow, clock, qiblaBearing } from './prayer.js';
 import { placeSheet, hijri } from './home.js';
 import { platform } from './platform.js';
 
@@ -16,10 +16,10 @@ export function renderPrayer(host, nav) {
   const draw = () => {
     const place = profiles.settings.place;
     if (!place) { host.innerHTML = topBar('أوقات الصلاة') + needPlace('لتُحسب الأوقات على جهازك'); $('v-back').onclick = () => nav('home'); $('p-set').onclick = () => placeSheet().then(ok => ok && redraw()); return; }
-    const now = new Date(), nx = nextPrayer(place, now), date = new Date(now.getTime() + day * 864e5), T = timesFor(place, date), method = METHODS.find(m => m[0] === place.method) || METHODS[0];
+    const now = new Date(), nx = nextPrayer(place, now), pn = prayerNow(place, now), date = new Date(now.getTime() + day * 864e5), T = timesFor(place, date), method = METHODS.find(m => m[0] === place.method) || METHODS[0];
     const cur = day ? -1 : [5, 4, 3, 2, 0].find(i => T[i] <= now) ?? -1;
     host.innerHTML = topBar('أوقات الصلاة') + `
-      <div class="card prayer pr-now"><div class="row"><div><small>الصلاة القادمة · ${esc(place.name)}</small><div class="name">${NAMES[nx.i]}</div></div><div style="text-align:left"><small>بعد</small><div class="count" id="pr-count"></div></div></div></div>
+      <div class="card prayer pr-now"><div class="row"><div><small>${pn ? 'الوقت الحالي' : 'الصلاة القادمة'} · ${esc(place.name)}</small><div class="name">${pn ? 'صلاة ' + NAMES[pn.i] : NAMES[nx.i]}</div></div><div style="text-align:left"><small>${pn ? 'ينتهي وقتها بعد' : 'بعد'}</small><div class="count" id="pr-count"></div></div></div>${pn ? `<p class="pr-next">ثم ${NAMES[nx.i]} الساعة ${clock(nx.at, place.tz)}</p>` : ''}</div>
       <span class="seg wide" id="pr-day" style="--n:2;--k:${day};margin:.9rem 0"><i></i><button data-d="0" aria-pressed="${!day}">اليوم</button><button data-d="1" aria-pressed="${!!day}">غداً</button></span>
       <p class="muted" style="text-align:center;font-size:.9rem;margin-bottom:.5rem">${hijri(date, profiles.settings.hijriAdj)} · ${gdate(date, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
       <div class="card group" id="pr-list">${T.map((t, i) => `<div class="row pr-t${!day && i === nx.i && nx.at === t ? ' next' : ''}${i === cur ? ' cur' : ''}${!day && t < now && i !== cur ? ' past' : ''}"><span>${NAMES[i]}${i === 1 ? '<small>ليس وقت صلاة</small>' : ''}</span><span class="end"><b>${clock(t, place.tz)}</b></span></div>`).join('')}</div>
@@ -44,7 +44,7 @@ export function renderPrayer(host, nav) {
         const show = () => adj.forEach((v, i) => { s.querySelector('#adj-' + i).textContent = v ? `${v > 0 ? '+' : '−'}${ar(Math.abs(v))}` : ar(0); }); show();
         s.onclick = async e => { const b = e.target.closest('[data-i]'); if (b) { const i = +b.dataset.i; adj[i] = Math.max(-30, Math.min(30, adj[i] + +b.dataset.d)); show(); } else if (e.target.closest('[data-zero]')) { adj.fill(0); show(); } else if (e.target.closest('[data-ok]')) { await savePlace({ adj }); close(); redraw(); } }; }); };
     $('pr-alert').onclick = async () => { const v = !profiles.settings.prayerAlert; await profiles.saveSettings({ prayerAlert: v }); $('pr-alert').setAttribute('aria-checked', v); if (v) { chime(true); toast('سأنبّهك عند دخول الوقت ما دام التطبيق مفتوحاً'); } };
-    const tick = () => { const el = $('pr-count'); if (!el) return clearInterval(timer); const sec = Math.round((nx.at - Date.now()) / 1000); if (sec < 0) return redraw(); el.textContent = fmtLeft(sec); };
+    const tick = () => { const el = $('pr-count'); if (!el) return clearInterval(timer); const sec = Math.round(((pn ? pn.end : nx.at) - Date.now()) / 1000); if (sec < 0) return redraw(); el.textContent = fmtLeft(sec); };
     tick(); timer = setInterval(tick, 1000);
   };
   draw(); stagger(host); return () => clearInterval(timer);

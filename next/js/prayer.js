@@ -94,6 +94,15 @@ export function nextPrayer(place, now = new Date()) {
   if (i >= 0) return { i, at: T[i], today: T };
   const tm = new Date(now); tm.setDate(tm.getDate() + 1); return { i: 0, at: timesFor(place, tm)[0], today: T };
 }
+/** الصلاة التي دخل وقتها الآن ومتى ينتهي: الفجر حتى الشروق، الظهر حتى العصر، العصر حتى المغرب، المغرب حتى العشاء، العشاء حتى الفجر.
+ *  بين الشروق والظهر لا صلاة حالية فتعيد null. */
+export function prayerNow(place, now = new Date()) {
+  const T = timesFor(place, now), nx = nextPrayer(place, now);
+  if (now < T[0]) return { i: 5, end: T[0] };
+  if (now < T[1]) return { i: 0, end: T[1] };
+  if (now < T[2]) return null;
+  let i = 5; while (T[i] > now) i--; return { i, end: nx.at };
+}
 export const clock = (d, tz) => new Intl.DateTimeFormat('ar-u-nu-' + nu(), { hour: 'numeric', minute: '2-digit', hour12: false, timeZone: tz || undefined }).format(d);
 export const METHODS = [['MuslimWorldLeague', 'رابطة العالم الإسلامي'], ['UmmAlQura', 'أم القرى (مكة المكرمة)'], ['Egyptian', 'الهيئة المصرية العامة للمساحة'], ['Karachi', 'جامعة العلوم الإسلامية بكراتشي'], ['NorthAmerica', 'الجمعية الإسلامية لأمريكا الشمالية (ISNA)'], ['MoonsightingCommittee', 'لجنة رؤية الهلال'],
   ['Dubai', 'دبي'], ['Kuwait', 'الكويت'], ['Qatar', 'قطر'], ['Turkey', 'تركيا (رئاسة الشؤون الدينية)'], ['Tehran', 'طهران'], ['Singapore', 'سنغافورة']];

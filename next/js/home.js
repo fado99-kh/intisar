@@ -2,7 +2,7 @@
 import { nu, gdate, $, ar, esc, h, stagger, sheet, toast, raf2 } from './ui.js';
 import { profiles } from './profile.js';
 import { quran } from './quran-data.js';
-import { CITIES, NAMES, nextPrayer, clock, guessMethod } from './prayer.js';
+import { CITIES, NAMES, nextPrayer, prayerNow, clock, guessMethod } from './prayer.js';
 import { platform } from './platform.js';
 
 export const SECTIONS = [['read', 'قراءة القرآن', 1, 'المصحف كاملاً، ٦٠٤ صفحات بالرسم العثماني'], ['listen', 'الاستماع', 2, '١٣ قارئاً مع إبراز الكلمة أثناء التلاوة'], ['hifz', 'الحفظ', 3, 'سمّع من حفظك والتطبيق يتابع كلماتك'], ['exam', 'الامتحان', 4, 'اختبر حفظك بأسئلة ومساعدات محدودة'],
@@ -53,13 +53,13 @@ export async function renderHome(host, nav, first) {
 function prayerCard(host, redraw, nav) {
   const place = profiles.settings.place;
   if (!place) { host.innerHTML = `<div class="card prayer empty"><p>حدّد مدينتك لتظهر أوقات الصلاة والعدّاد.</p><div><button class="btn gold press" id="p-set">اختيار المدينة</button></div></div>`; host.querySelector('#p-set').onclick = () => placeSheet().then(ok => ok && redraw()); return; }
-  const now = new Date(), nx = nextPrayer(place, now), T = nx.today, t0 = T[0].getTime(), t1 = T[5].getTime(), frac = t => (t - t0) / (t1 - t0), path = 'M300 80 A130 62 0 0 0 40 80';
+  const now = new Date(), nx = nextPrayer(place, now), cur = prayerNow(place, now), T = nx.today, t0 = T[0].getTime(), t1 = T[5].getTime(), frac = t => (t - t0) / (t1 - t0), path = 'M300 80 A130 62 0 0 0 40 80';
   const at = f => { const a = Math.PI * f; return [170 + 130 * Math.cos(a), 80 - 62 * Math.sin(a)]; }, nowF = Math.min(1, Math.max(0, frac(now.getTime())));
-  host.innerHTML = `<button class="card prayer press" aria-label="أوقات الصلاة"><div class="row"><div><small>الصلاة القادمة · ${esc(place.name)}</small><div class="name">${NAMES[nx.i]}</div></div><div style="text-align:left"><small>بعد</small><div class="count" id="p-count"></div></div></div>
+  host.innerHTML = `<button class="card prayer press" aria-label="أوقات الصلاة"><div class="row"><div><small>${cur ? 'الوقت الحالي' : 'الصلاة القادمة'} · ${esc(place.name)}</small><div class="name">${cur ? 'صلاة ' + NAMES[cur.i] : NAMES[nx.i]}</div></div><div style="text-align:left"><small>${cur ? 'ينتهي وقتها بعد' : 'بعد'}</small><div class="count" id="p-count"></div></div></div>
     <svg class="arc" viewBox="0 0 340 116" aria-hidden="true"><path class="track" d="${path}"/><path class="done" pathLength="1" d="${path}"/>${T.map((t, i) => { const [x, y] = at(frac(t.getTime())), end = i === 0 || i === 5, dx = x - 170, dy = (y - 80) * 2.1, L = Math.hypot(dx, dy) || 1, lx = end ? x : x + dx / L * 24, ly = end ? y + 17 : y + dy / L * 24 - 2;
       return `<circle class="dot${i === nx.i && nx.at === t ? ' next' : ''}" cx="${x}" cy="${y}" r="${i === nx.i && nx.at === t ? 5 : 3.6}"/><text x="${lx}" y="${ly}">${NAMES[i]}</text><text class="t" x="${lx}" y="${ly + 12}">${clock(t, place.tz)}</text>`; }).join('')}<circle class="sun" r="7" style="offset-path:path('${path}')"/></svg></button>`;
   host.firstElementChild.onclick = () => nav('prayer');
-  const tick = () => { const el = $('p-count'); if (!el) return clearInterval(timer); const sec = Math.round((nx.at - Date.now()) / 1000); if (sec < 0) { clearInterval(timer); return redraw(); } const f = n => String(n).padStart(2, '0'); el.textContent = ar(`${f(sec / 3600 | 0)}:${f((sec % 3600) / 60 | 0)}:${f(sec % 60)}`); };
+  const tick = () => { const el = $('p-count'); if (!el) return clearInterval(timer); const sec = Math.round(((cur ? cur.end : nx.at) - Date.now()) / 1000); if (sec < 0) { clearInterval(timer); return redraw(); } const f = n => String(n).padStart(2, '0'); el.textContent = ar(`${f(sec / 3600 | 0)}:${f((sec % 3600) / 60 | 0)}:${f(sec % 60)}`); };
   tick(); timer = setInterval(tick, 1000);
   raf2(() => { host.querySelector('.done').style.strokeDashoffset = 1 - nowF; host.querySelector('.sun').style.offsetDistance = nowF * 100 + '%'; });
 }
