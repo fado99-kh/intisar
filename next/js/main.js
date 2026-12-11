@@ -9,7 +9,8 @@ import { platform } from './platform.js';
 import { db } from './db.js';
 import { offline } from './offline.js';
 import { openMushaf, closeMushaf, M } from './mushaf.js';
-import { renderPrayer, renderQibla, prayerWatch } from './prayer-view.js';
+import { renderPrayer, renderQibla } from './prayer-view.js';
+import { adhanWatch, cacheAdhan } from './adhan.js';
 import { renderAdhkar, renderTasbih } from './adhkar.js';
 import { renderStats } from './stats.js';
 import { renderReview } from './review.js';
@@ -59,6 +60,7 @@ async function boot() {
 async function warm() {
   if (!offline.supported() || !navigator.onLine) return;
   const rec = (await profiles.get('progress'))?.settings?.reciter || 'q7', R = rec && await fetch('../data/timing/index.json').then(r => r.json()).then(l => l.find(x => x.id === rec)).catch(() => null);
+  cacheAdhan();
   offline.prepare({ heavy: !navigator.connection?.saveData, extra: R ? [`../../data/timing/${R.qid}.json`] : [] });
 }
 // زر الرجوع في أندرويد: يغلق اللوحة المفتوحة، ثم يرجع من القسم إلى الرئيسية، ومن الرئيسية يخرج من التطبيق.
@@ -69,8 +71,18 @@ addEventListener('popstate', () => {
   if (current === 'home') return;                                  // خروج طبيعي
   const b = $('v-back') || $('m-back'); if (b) b.click(); else nav('home'); trap();
 });
-prayerWatch(() => !!M.session?.live);
+adhanWatch(() => !!M.session?.live);
 window.__next = { profiles, nav, db, offline, get view() { return current; } };
 const q = new URLSearchParams(location.search);
+// التحديث: عند الرجوع للتطبيق نفحص إن نُشرت نسخة أحدث. على أندرويد يبقى التطبيق المثبّت في الذاكرة فلا يُعاد تحميله وحده.
+const swVer = () => fetch('sw.js', { cache: 'no-store' }).then(r => r.text()).then(t => (t.match(/intisar-next-v(\d+)/) || [])[1] || null).catch(() => null);
+let loadedVer = null; swVer().then(v => { loadedVer = v; window.__next.version = v; });
+const idle = () => !M.session?.live && !app().classList.contains('sheet-open') && !document.querySelector('.adhan-bar') && ['home', 'settings', 'prayer', 'qibla', 'stats', 'events'].includes(current);
+async function checkUpdate() { if (!loadedVer || !navigator.onLine) return; const v = await swVer(); if (!v || v === loadedVer) return;
+  try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch { /* */ }
+  if (idle()) return location.reload();
+  if (document.querySelector('.upd-bar')) return; const b = document.createElement('button'); b.className = 'upd-bar press'; b.textContent = 'نسخة جديدة جاهزة · اضغط للتحديث'; b.onclick = () => location.reload(); app().append(b); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+setInterval(() => { if (document.visibilityState === 'visible') checkUpdate(); }, 30 * 60000);
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || q.has('sw'))) navigator.serviceWorker.register('sw.js').catch(() => { });
 boot().catch(e => { console.error(e); $('splash').classList.add('out'); $('view').innerHTML = `<div class="card soon" style="margin-top:4rem"><b style="color:var(--text)">تعذّر فتح التطبيق</b><p>${esc(e.message || e)}</p><p>التصفح الخاص يمنع التخزين على الجهاز. افتح التطبيق في نافذة عادية.</p></div>`; });

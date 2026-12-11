@@ -11,18 +11,35 @@ const FEATURED = [27, 28, 1, 25];     // الصباح والمساء، النو�
 /* ---------- صوت الأذكار: تسجيلات موقع «حصن المسلم» الرسمي، تُحفظ على الجهاز بعد أول تشغيل ---------- */
 const AUD = 'intisar-next-adhkar', audUrl = id => `https://www.hisnmuslim.com/audio/ar/${id}.mp3`, NO_AUDIO = new Set([153]);
 const IC_PLAY = 'M8 5.5v13l11-6.5z', IC_STOP = 'M7 6h4v12H7zM13 6h4v12h-4z';
-export const au = { el: null, url: null, i: -1, all: false, onEnd: null };   // مُصدَّر للفحص الآلي
+export const au = { el: null, url: null, i: -1, all: false, onEnd: null, stopAt: 0 };   // مُصدَّر للفحص الآلي
+/* صوت ثانٍ: أذكار الصباح والمساء بصوت مشاري العفاسي (تسجيلان كاملان، وكل ذكر له بداية ونهاية فيهما) */
+export const AFASY_CH = 27; let afasy;
+const loadAfasy = () => afasy || (afasy = fetch('data/adhkar-afasy.json').then(r => r.json()).catch(e => { afasy = null; throw e; }));
+const speed = () => +(profiles.settings.dhikrSpeed || 1);
+const blobs = new Map();       // الملفات الطويلة تبقى مفتوحة طوال الجلسة كي لا تُقرأ من جديد مع كل ذكر
+async function fileSrc(url) { if (blobs.has(url)) return blobs.get(url);
+  try { const c = await caches.open(AUD); let hit = await c.match(url); if (!hit) { if (!navigator.onLine) return null; const res = await fetch(url); if (!res.ok) return null; await c.put(url, res.clone()); hit = res; }
+    const u = URL.createObjectURL(await hit.blob()); blobs.set(url, u); return u; } catch { return navigator.onLine ? url : null; } }
+/** الوقت الافتراضي: من الفجر إلى العصر أذكار الصباح، وبعده المساء */
+const autoPart = () => { const h = new Date().getHours(); return h >= 3 && h < 15 ? 'sabah' : 'masa'; };
 async function audSrc(id) {
   const url = audUrl(id); try { const c = await caches.open(AUD), hit = await c.match(url); if (hit) return URL.createObjectURL(await hit.blob());
     if (!navigator.onLine) return null; const res = await fetch(url); if (!res.ok) return null; const blob = await res.clone().blob(); c.put(url, res).catch(() => {}); return URL.createObjectURL(blob);
   } catch { return navigator.onLine ? url : null; }
 }
-export function stopDhikrAudio() { if (au.el) { au.el.onended = null; au.el.pause(); } if (au.url?.startsWith('blob:')) URL.revokeObjectURL(au.url); au.url = null; const i = au.i, f = au.onEnd; au.i = -1; au.all = false; au.onEnd = null; f?.(i, true); }
-async function playDhikr(id, i, onEnd) {
-  stopDhikrAudio(); au.onEnd = onEnd; au.i = i; const src = await audSrc(id); if (au.i !== i) return false;
+addEventListener('intisar-adhan', () => { if (au.i >= 0) stopDhikrAudio(); });
+export function stopDhikrAudio() { if (au.el) { au.el.onended = null; au.el.ontimeupdate = null; au.el.pause(); } au.stopAt = 0; if (au.url?.startsWith('blob:') && ![...blobs.values()].includes(au.url)) URL.revokeObjectURL(au.url); au.url = null; const i = au.i, f = au.onEnd; au.i = -1; au.all = false; au.onEnd = null; f?.(i, true); }
+async function playDhikr(id, i, onEnd, part) {
+  stopDhikrAudio(); au.onEnd = onEnd; au.i = i; const seg = part?.seg[id];
+  if (seg && !blobs.has(part.file)) toast('جارٍ تحميل صوت العفاسي أول مرة…');
+  const src = seg ? await fileSrc(part.file) : await audSrc(id); if (au.i !== i) return false;
   if (!src) { au.i = -1; toast('هذا الذكر غير محفوظ على الجهاز. شغّله مرة والإنترنت متصل ليُحفظ'); return false; }
-  au.url = src; au.el ||= new Audio(); au.el.src = src; au.el.onended = () => { const k = au.i, f = au.onEnd; au.i = -1; au.onEnd = null; f?.(k, false); };
-  try { await au.el.play(); return true; } catch { au.i = -1; toast('تعذّر تشغيل الصوت'); return false; }
+  au.url = src; au.el ||= new Audio(); const el = au.el; if (el.src !== src) el.src = src;
+  const done = () => { el.ontimeupdate = null; const k = au.i, f = au.onEnd; au.i = -1; au.onEnd = null; au.stopAt = 0; f?.(k, false); };
+  el.onended = done; au.stopAt = seg ? seg[1] : 0; el.ontimeupdate = () => { if (au.stopAt && el.currentTime >= au.stopAt) { el.pause(); done(); } };
+  try { if (seg) { if (el.readyState < 1) await new Promise((ok, no) => { el.addEventListener('loadedmetadata', ok, { once: true }); el.addEventListener('error', no, { once: true }); }); if (au.i !== i) return false; el.currentTime = seg[0]; }
+    el.defaultPlaybackRate = el.playbackRate = speed(); el.preservesPitch = true;
+    await el.play(); return true; } catch { au.i = -1; toast('تعذّر تشغيل الصوت'); return false; }
 }
 const dayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -42,13 +59,19 @@ export async function renderAdhkar(host, nav, opts = {}) {
   host.onclick = e => { const b = e.target.closest('[data-c]'); if (b) nav('adhkar', { chapter: +b.dataset.c }); };
   if (!opts.quiet) stagger(host);
 }
-function chapter(host, nav, D, c) {
+async function chapter(host, nav, D, c) {
   host.onclick = null; const left = c.items.map(i => i.repeat);
+  const AF = c.id === AFASY_CH ? await loadAfasy().catch(() => null) : null; if (!$('v-back')) return;
+  let V = AF && profiles.settings.dhikrVoice === 'afasy' ? autoPart() : 'hisn';
+  const part = () => V === 'hisn' ? null : AF[V];
+  const VOICES = [['hisn', 'حصن المسلم'], ['afasy', 'مشاري العفاسي']], PARTS = [['sabah', 'الصباح'], ['masa', 'المساء']], SPEEDS = [['1', 'عادي'], ['1.35', 'سريع']];
+  const segH = (id, opts, cur) => `<span class="seg wide" id="${id}" style="--n:${opts.length};--k:${Math.max(0, opts.findIndex(o => o[0] === cur))}"><i></i>${opts.map(o => `<button data-v="${o[0]}" aria-pressed="${o[0] === cur}">${o[1]}</button>`).join('')}</span>`;
   host.innerHTML = `<div class="top"><button class="round" id="v-back" aria-label="رجوع"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><h2 style="font-size:1.12rem">${esc(c.title)}</h2></div>
     <div class="ad-prog"><i id="ad-bar"></i></div>
     <div class="ad-tools"><button class="btn line" id="ad-all"><svg viewBox="0 0 24 24"><path d="${IC_PLAY}"/></svg><span>استمع للباب كاملاً</span></button><button class="btn line" id="ad-dl">حفظ الصوت بلا إنترنت</button></div>
+    <div class="ad-opts">${AF ? `<div><small>الصوت</small>${segH('ad-v', VOICES, V === 'hisn' ? 'hisn' : 'afasy')}</div><div id="ad-part-w"${V === 'hisn' ? ' hidden' : ''}>${segH('ad-part', PARTS, V === 'hisn' ? autoPart() : V)}</div>` : ''}<div><small>سرعة القراءة</small>${segH('ad-sp', SPEEDS, String(speed()))}</div></div>
     ${c.items.map((it, i) => `<article class="card dhikr" data-i="${i}"><p class="ad-text">${esc(it.text)}</p><div class="ad-foot"><small>${ar(i + 1)} من ${ar(c.items.length)}${it.repeat > 1 ? ` · يُكرَّر ${ar(it.repeat)} مرات` : ''}</small><span class="ad-btns">${NO_AUDIO.has(it.id) ? '' : `<button class="round ad-play" data-p="${i}" aria-label="استمع لهذا الذكر"><svg viewBox="0 0 24 24"><path d="${IC_PLAY}"/></svg></button>`}<button class="ad-count" data-i="${i}" aria-label="عدّ"><b>${ar(it.repeat)}</b></button></span></div></article>`).join('')}
-    <p class="soon" style="font-size:.85rem">المصدر: ${esc(D.source)}، باب «${esc(c.title)}». الصوت من تسجيلات الموقع الرسمي للكتاب.</p>`;
+    <p class="soon" style="font-size:.85rem">المصدر: ${esc(D.source)}، باب «${esc(c.title)}». الصوت من تسجيلات الموقع الرسمي للكتاب${AF ? '، وصوت مشاري العفاسي من تسجيل منشور على أرشيف الإنترنت (archive.org)' : ''}.</p>`;
   $('v-back').onclick = () => nav('adhkar', { quiet: true });
   const bar = () => { $('ad-bar').style.transform = `scaleX(${left.filter(n => !n).length / left.length})`; };
   host.querySelectorAll('.ad-count').forEach(b => b.onclick = () => { const i = +b.dataset.i; if (!left[i]) return; left[i]--; platform.haptic(left[i] ? 'light' : 'success'); b.firstChild.textContent = left[i] ? ar(left[i]) : '✓';
@@ -60,14 +83,23 @@ function chapter(host, nav, D, c) {
   const toCard = i => { const a = cards[i].getBoundingClientRect(), h = host.getBoundingClientRect(); host.scrollTo({ top: host.scrollTop + a.top - h.top - 90, behavior: 'smooth' }); };
   const nextWithAudio = i => { while (i < c.items.length && NO_AUDIO.has(c.items[i].id)) i++; return i < c.items.length ? i : -1; };
   const start = async (i, all) => { mark(i, true); if (all) toCard(i); const ok = await playDhikr(c.items[i].id, i, (k, stopped) => { mark(k, false);
-      if (all && !stopped) { const n = nextWithAudio(k + 1); if (n >= 0) return start(n, true); allBtn(false); } else if (stopped && all) allBtn(false); });
+      if (all && !stopped) { const n = nextWithAudio(k + 1); if (n >= 0) return start(n, true); allBtn(false); } else if (stopped && all) allBtn(false); }, part());
     if (!ok) { mark(i, false); if (all) allBtn(false); } else au.all = all; };
   host.querySelectorAll('.ad-play').forEach(b => b.onclick = () => { const i = +b.dataset.p; if (au.i === i) return stopDhikrAudio(); start(i, false); });
   $('ad-all').onclick = () => { if (au.all && au.i >= 0) return stopDhikrAudio(); const n = nextWithAudio(0); if (n < 0) return; allBtn(true); start(n, true); };
-  $('ad-dl').onclick = async () => { const b = $('ad-dl'); if (!navigator.onLine) return toast('يحتاج اتصالاً بالإنترنت'); b.disabled = true; const ids = c.items.map(x => x.id).filter(id => !NO_AUDIO.has(id)); let n = 0;
+  const wireSeg = (id, fn) => { const el = $(id); if (el) el.onclick = e => { const b = e.target.closest('button'); if (!b) return; [...el.querySelectorAll('button')].forEach((x, k) => { x.setAttribute('aria-pressed', x === b); if (x === b) el.style.setProperty('--k', k); }); platform.haptic(); fn(b.dataset.v); }; };
+  const setV = v => { const was = au.i, all = au.all; stopDhikrAudio(); V = v; $('ad-part-w').hidden = v === 'hisn'; dlState(); if (was >= 0) { if (all) allBtn(true); start(was, all); } };
+  wireSeg('ad-v', v => { profiles.saveSettings({ dhikrVoice: v }); const pb = $('ad-part').querySelector('[aria-pressed="true"]'); setV(v === 'hisn' ? 'hisn' : pb?.dataset.v || autoPart()); });
+  wireSeg('ad-part', v => setV(v));
+  wireSeg('ad-sp', v => { profiles.saveSettings({ dhikrSpeed: +v }); if (au.el) au.el.defaultPlaybackRate = au.el.playbackRate = +v; });
+  $('ad-dl').onclick = async () => { const b = $('ad-dl'); if (!navigator.onLine) return toast('يحتاج اتصالاً بالإنترنت'); b.disabled = true;
+    if (part()) { b.textContent = 'جارٍ الحفظ…'; const ok = await fileSrc(part().file); b.textContent = ok ? 'الصوت محفوظ على الجهاز ✓' : 'حفظ الصوت بلا إنترنت'; b.disabled = !!ok; if (ok) toast('صار صوت العفاسي يعمل بلا إنترنت'); return; } const ids = c.items.map(x => x.id).filter(id => !NO_AUDIO.has(id)); let n = 0;
     try { const cc = await caches.open(AUD); for (const id of ids) { if (!(await cc.match(audUrl(id)))) { const r = await fetch(audUrl(id)); if (r.ok) await cc.put(audUrl(id), r); } b.textContent = `جارٍ الحفظ ${ar(++n)} من ${ar(ids.length)}`; }
       b.textContent = 'الصوت محفوظ على الجهاز ✓'; toast('صار صوت هذا الباب يعمل بلا إنترنت'); } catch { b.disabled = false; b.textContent = 'حفظ الصوت بلا إنترنت'; toast('انقطع التنزيل، أعد المحاولة'); } };
-  (async () => { try { const cc = await caches.open(AUD), ids = c.items.map(x => x.id).filter(id => !NO_AUDIO.has(id)); let have = 0; for (const id of ids) if (await cc.match(audUrl(id))) have++; if (have === ids.length && $('ad-dl')) { $('ad-dl').disabled = true; $('ad-dl').textContent = 'الصوت محفوظ على الجهاز ✓'; } } catch { /* */ } })();
+  const dlState = async () => { const b = $('ad-dl'); if (!b) return; b.disabled = false; b.textContent = 'حفظ الصوت بلا إنترنت';
+    if (part()) { try { if (blobs.has(part().file) || await (await caches.open(AUD)).match(part().file)) { b.disabled = true; b.textContent = 'الصوت محفوظ على الجهاز ✓'; } } catch { /* */ } return; }
+    try { const cc = await caches.open(AUD), ids = c.items.map(x => x.id).filter(id => !NO_AUDIO.has(id)); let have = 0; for (const id of ids) if (await cc.match(audUrl(id))) have++; if (have === ids.length && $('ad-dl')) { $('ad-dl').disabled = true; $('ad-dl').textContent = 'الصوت محفوظ على الجهاز ✓'; } } catch { /* */ } };
+  dlState();
   host.scrollTop = 0;
   return () => stopDhikrAudio();
 }

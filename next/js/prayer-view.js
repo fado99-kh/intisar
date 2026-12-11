@@ -4,6 +4,8 @@ import { profiles } from './profile.js';
 import { NAMES, METHODS, HIGH, timesFor, nextPrayer, prayerNow, clock, qiblaBearing } from './prayer.js';
 import { placeSheet, hijri } from './home.js';
 import { platform } from './platform.js';
+import { adhanSheet, adhanSettings, MUEZZINS, PRAYERS } from './adhan.js';
+export const adhanLabel = () => { const A = adhanSettings(); if (!A.on) return 'متوقف'; const n = PRAYERS.filter(i => A.p[i]).length; return `${A.who === 'chime' ? 'نغمة هادئة' : (A.full ? 'الأذان كاملاً' : 'التكبير فقط') + ' · ' + MUEZZINS.find(m => m[0] === A.who)[1]}${n < 5 ? ` · ${ar(n)} من ٥ صلوات` : ''}`; };
 
 const BACK = '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>';
 export const topBar = title => `<div class="top"><button class="round" id="v-back" aria-label="رجوع">${BACK}</button><h2>${title}</h2></div>`;
@@ -29,8 +31,8 @@ export function renderPrayer(host, nav) {
         <div class="row">العصر<span class="end"><span class="seg" id="pr-asr" style="--n:2;--k:${place.asr === 'hanafi' ? 1 : 0}"><i></i><button data-a="standard" aria-pressed="${place.asr !== 'hanafi'}">الجمهور</button><button data-a="hanafi" aria-pressed="${place.asr === 'hanafi'}">الحنفي</button></span></span></div>
         <button class="row" id="pr-high"><div>خطوط العرض العالية<small>${(HIGH.find(h => h[0] === (place.high || 'auto')) || HIGH[0])[1]} · لفجر وعشاء الصيف في الشمال</small></div></button>
         <button class="row" id="pr-adj"><div>تعديل يدوي بالدقائق<small>${(place.adj || []).some(Boolean) ? NAMES.map((n, i) => (place.adj[i] ? `${n} ${place.adj[i] > 0 ? '+' : '−'}${ar(Math.abs(place.adj[i]))}` : '')).filter(Boolean).join('، ') : 'لمطابقة تقويم مسجدك'}</small></div></button></div>
-      <h3>التنبيه</h3>
-      <div class="card group"><div class="row"><div>تنبيه عند دخول الوقت<small>يعمل فقط والتطبيق مفتوح على الشاشة. التنبيه في الخلفية يحتاج نسخة التطبيق المثبّتة (APK) لاحقاً</small></div><span class="end"><button class="switch" role="switch" id="pr-alert" aria-checked="${!!profiles.settings.prayerAlert}"></button></span></div></div>
+      <h3>الأذان</h3>
+      <div class="card group"><button class="row" id="pr-adhan"><div>الأذان عند دخول الوقت<small>${adhanLabel()}</small></div></button></div>
       <p class="soon" style="font-size:.85rem">الأوقات محسوبة فلكياً على جهازك وقد تختلف دقيقة أو دقيقتين عن تقويم مسجدك. استعمل التعديل اليدوي للمطابقة.</p>`;
     $('v-back').onclick = () => nav('home');
     $('pr-day').onclick = e => { const b = e.target.closest('[data-d]'); if (b && +b.dataset.d !== day) { day = +b.dataset.d; redraw(); } };
@@ -43,24 +45,11 @@ export function renderPrayer(host, nav) {
       sheet(`<h3>تعديل يدوي بالدقائق</h3><p class="muted">يُضاف أو يُطرح من الوقت المحسوب.</p><div class="card group" style="margin-top:.8rem">${NAMES.map((n, i) => `<div class="row"><span>${n}</span><span class="end stepper"><button data-i="${i}" data-d="-1" aria-label="أقل">−</button><b id="adj-${i}"></b><button data-i="${i}" data-d="1" aria-label="أكثر">+</button></span></div>`).join('')}</div><div class="stack"><button class="btn gold wide" data-ok>حفظ</button><button class="btn line wide" data-zero>تصفير الكل</button></div>`, (s, close) => {
         const show = () => adj.forEach((v, i) => { s.querySelector('#adj-' + i).textContent = v ? `${v > 0 ? '+' : '−'}${ar(Math.abs(v))}` : ar(0); }); show();
         s.onclick = async e => { const b = e.target.closest('[data-i]'); if (b) { const i = +b.dataset.i; adj[i] = Math.max(-30, Math.min(30, adj[i] + +b.dataset.d)); show(); } else if (e.target.closest('[data-zero]')) { adj.fill(0); show(); } else if (e.target.closest('[data-ok]')) { await savePlace({ adj }); close(); redraw(); } }; }); };
-    $('pr-alert').onclick = async () => { const v = !profiles.settings.prayerAlert; await profiles.saveSettings({ prayerAlert: v }); $('pr-alert').setAttribute('aria-checked', v); if (v) { chime(true); toast('سأنبّهك عند دخول الوقت ما دام التطبيق مفتوحاً'); } };
+    $('pr-adhan').onclick = () => adhanSheet(redraw);
     const tick = () => { const el = $('pr-count'); if (!el) return clearInterval(timer); const sec = Math.round(((pn ? pn.end : nx.at) - Date.now()) / 1000); if (sec < 0) return redraw(); if (pn) { el.classList.toggle('warn', sec <= 900 && sec > 300); el.classList.toggle('late', sec <= 300); } el.textContent = fmtLeft(sec); };
     tick(); timer = setInterval(tick, 1000);
   };
   draw(); stagger(host); return () => clearInterval(timer);
-}
-
-/* تنبيه دخول الوقت والتطبيق مفتوح: نغمة هادئة مولَّدة (لا ملف أذان) + رسالة */
-let actx;
-function chime(quiet) { try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume?.(); if (quiet) return; [[523.25, 0], [659.25, .35], [783.99, .7]].forEach(([f, t]) => { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f; o.connect(g); g.connect(actx.destination); const t0 = actx.currentTime + t; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(.18, t0 + .04); g.gain.exponentialRampToValueAtTime(.001, t0 + 1.4); o.start(t0); o.stop(t0 + 1.5); }); } catch { /* */ } }
-let watchAt = 0, watchI = -1;
-/** يُستدعى مرة عند الإقلاع. busy() ← true أثناء تسميع حي (لا نقاطعه بلوحة). */
-export function prayerWatch(busy) {
-  setInterval(() => { const s = profiles.me && profiles.settings; if (!s?.prayerAlert || !s.place) { watchAt = 0; return; }
-    const now = Date.now();
-    if (watchAt && now >= watchAt && now - watchAt < 90000) { const name = NAMES[watchI]; watchAt = 0; platform.haptic('success'); if (!busy()) chime(); toast(`حان الآن وقت صلاة ${name}`); return; }
-    if (!watchAt || now > watchAt) { const nx = nextPrayer(s.place, new Date(now)); watchAt = nx.at.getTime(); watchI = nx.i; }
-  }, 15000);
 }
 
 /* ---------- القبلة ---------- */

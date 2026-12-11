@@ -8,9 +8,11 @@ const plural = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : (n % 
 export const nAyat = n => plural(n, 'آية واحدة', 'آيتان', 'آيات', 'آية'), nWords = n => plural(n, 'كلمة واحدة', 'كلمتان', 'كلمات', 'كلمة'), nTimes = n => plural(n, 'مرة واحدة', 'مرتان', 'مرات', 'مرة');
 const repLabel = n => n === 0 ? 'بلا توقف' : nTimes(n);
 
+// الأذان يوقف التلاوة الجارية
+addEventListener('intisar-adhan', () => { const p = Player.active; if (p?.playing) p.pause(); });
 export class Player {
   constructor(ctx) {                               // Q, page(), goto(p), paint(), ui(playing, busy), info(text, status)
-    Object.assign(this, ctx);
+    Object.assign(this, ctx); Player.active = this;
     this.audio = new Audio(); this.audio.preload = 'auto'; this.audio.crossOrigin = 'anonymous';
     this.reciters = null; this.timing = new Map(); this.state = null; this.playing = false;
     this.sura = 0; this.blobUrl = null; this.from = 0; this.to = 0; this.ayahLeft = 1; this.rangeLeft = 1; this.once = false; this.waiting = null; this.dl = null; this.focus = null;

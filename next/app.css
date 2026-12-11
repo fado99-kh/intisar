@@ -432,3 +432,15 @@ button.row{transition:background var(--t-fast)} button.row:active{background:col
 .m-rail.on .m-knob{background:var(--gold);color:var(--bg);border-color:var(--gold);box-shadow:0 0 0 4px color-mix(in srgb,var(--gold) 22%,transparent)}
 .m-rail:not(.on) .m-knob b{display:none}
 .page.scroll.railed{padding-left:2.6rem}
+/* الأذان */
+.ad-pick{flex:1;display:flex;align-items:center;gap:.5rem;text-align:right;min-height:2.6rem;font-size:1.03rem;color:inherit}
+#ad-who .row{padding-block:.35rem}
+.ad-try{width:2.6rem;height:2.6rem;flex:none}
+.adhan-bar{position:absolute;z-index:45;inset:calc(env(safe-area-inset-top) + .8rem) 1rem auto;display:flex;align-items:center;gap:.7rem;padding:.85rem 1.1rem;border-radius:1.3rem;background:var(--gold);color:var(--on-gold);font-weight:600;box-shadow:0 .6rem 1.8rem color-mix(in srgb,#000 30%,transparent);opacity:0;transform:translateY(-1rem);transition:opacity var(--t-med),transform .4s var(--spring)}
+.adhan-bar.on{opacity:1;transform:none}
+.adhan-bar svg{width:1.5rem;height:1.5rem;fill:currentColor;flex:none}
+.adhan-bar small{margin-inline-start:auto;font-weight:400;opacity:.85}
+.ad-try svg{width:1.1rem;height:1.1rem;fill:var(--gold2);stroke:none}
+.upd-bar{position:absolute;z-index:44;inset:auto 1rem calc(env(safe-area-inset-bottom) + 6.2rem);padding:.85rem 1rem;border-radius:1.2rem;background:var(--gold);color:var(--on-gold);font-weight:600;box-shadow:0 .6rem 1.8rem color-mix(in srgb,#000 30%,transparent)}
+.ad-opts{display:grid;gap:.6rem;margin:-.2rem 0 1rem}.ad-opts small{display:block;color:var(--muted);font-size:.82rem;margin:0 .3rem .3rem}.ad-opts .seg button{font-size:.88rem}
+.ad-opts #ad-part-w{margin-top:-.2rem}
