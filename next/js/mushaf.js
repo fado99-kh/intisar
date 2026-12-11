@@ -131,12 +131,12 @@ function suraBlocks(s) {
 function renderSura(s, opts = {}) {
   s = Math.max(1, Math.min(114, s)); curSura = s; auto.stop();
   const flow = S().layout === 'flow', blocks = suraBlocks(s), nx = s < 114 ? Q.suras[s].name : '';
-  let h = '';
+  let h = s > 1 ? `<button class="prev-sura" id="m-prevs"><svg viewBox="0 0 24 24"><path d="M7 14l5-5 5 5"/></svg>السورة السابقة: ${Q.suras[s - 2].name}</button>` : '';
   for (const b of blocks) h += `<section class="pg" data-p="${b.p}">${linesHTML(b.p, b.idx)}<div class="pg-n">${ar(b.p)}</div></section>`;
   h += s < 114 ? `<button class="btn gold wide next-sura" id="m-nexts" data-s="${s + 1}"><small>السورة التالية</small>سورة ${nx}</button>` : '<p class="sura-end">خُتم المصحف</p>';
   pageEl.innerHTML = `<div class="pg-wrap">${h}</div>`; pageEl.classList.add('scroll'); pageEl.classList.toggle('flow', flow); pageEl.classList.remove('few', 'turn-fwd', 'turn-back'); pageEl.style.setProperty('--qsize', S().size + 'px');
   wordEls = new Map(); pageEl.querySelectorAll('.w').forEach(el => wordEls.set(+el.dataset.g, el));
-  $('m-nexts')?.addEventListener('click', e => { e.stopPropagation(); gotoSura(s + 1); });
+  $('m-nexts')?.addEventListener('click', e => { e.stopPropagation(); gotoSura(s + 1); }); $('m-prevs')?.addEventListener('click', e => { e.stopPropagation(); gotoSura(s - 1); });
   fit(); paint();
   const target = opts.word != null ? wordEls.get(opts.word) : opts.page ? pageEl.querySelector(`.pg[data-p="${opts.page}"]`) : null;
   pageEl.scrollTop = 0; if (target) { if (opts.word != null) center(target, pageEl); else pageEl.scrollTop = target.offsetTop - 6; }
@@ -386,7 +386,7 @@ function idleStatus() { if (M.mode === 'listen') return player.refresh(); setSta
 function mistakeCount() { if (!M.session) return 0; let n = tracker.extras.length + tracker.previewExtras.length; const seen = new Set(); for (const m of [tracker.sealed, tracker.preview]) for (const [g, s] of m) if (!seen.has(g) && s.status !== 'ok') { seen.add(g); n++; } return n; }
 function updateDock() {
   if (!$('mushaf')) return; const s = M.session, live = !!s?.live, m = M.mode, real = !!s && !s.search;
-  $('row-read').hidden = m !== 'read'; $('row-listen').hidden = m !== 'listen'; $('row-hifz').hidden = m !== 'hifz';
+  $('mushaf').classList.toggle('reading', m === 'read'); $('row-read').hidden = m !== 'read'; $('row-listen').hidden = m !== 'listen'; $('row-hifz').hidden = m !== 'hifz';
   $('mic').classList.toggle('on', live); $('mic').setAttribute('aria-label', live ? 'توقّف مؤقت' : 'بدء التسميع');
   $('h-left').textContent = real ? 'تذكير' : 'السجل'; $('h-left').disabled = !!s?.search;
   $('h-end').hidden = m !== 'hifz' || !real || live;
