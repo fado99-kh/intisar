@@ -10,6 +10,7 @@ export const M = { page: 1, mode: 'read', session: null, cursor: null, focus: nu
 let Q, tracker, player, pageEl, nav, wordEls = new Map(), measureCtx, lastStatus = new Map(), swiped = 0;
 const widthCache = new Map(), clampP = p => Math.max(1, Math.min(604, p | 0 || 1));
 const IC = { back: 'M9 5l7 7-7 7', view: 'M4 18 9.5 6 15 18M6 14h7M17 18v-6.5a2.5 2.5 0 0 1 5 0V18M17 15h5', prev: 'M7 6l8 6-8 6zM18 6v12', next: 'M17 6l-8 6 8 6zM6 6v12', play: 'M8 5.5v13l11-6.5z', pause: 'M8 5v14M16 5v14', gear: 'M5 8h9M18 8h1M5 16h1M10 16h9M16 6v4M8 14v4',
+  full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', unfull: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',
   mic: 'M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3' };
 const svg = (k, id = '') => `<svg viewBox="0 0 24 24" ${id}><path d="${IC[k]}"/></svg>`;
 const MODES = [['read', 'قراءة'], ['listen', 'استماع'], ['hifz', 'حفظ']];
@@ -21,9 +22,10 @@ const S = () => store.data.settings, hiding = () => M.mode === 'hifz' && S().hid
 export async function openMushaf(host, mode, navFn, opts = {}) {
   nav = navFn; M.open = true; host.classList.add('bare');
   host.innerHTML = `<div class="mushaf" id="mushaf">
-    <header class="m-top"><button class="round" id="m-back" aria-label="رجوع">${svg('back')}</button><button class="m-where" id="m-where" aria-label="الفهرس"><b id="m-sura">&nbsp;</b><small id="m-meta">&nbsp;</small></button><button class="round" id="m-opts" aria-label="العرض والسجل">${svg('view')}</button></header>
+    <header class="m-top"><button class="round" id="m-back" aria-label="رجوع">${svg('back')}</button><button class="m-where" id="m-where" aria-label="الفهرس"><b id="m-sura">&nbsp;</b><small id="m-meta">&nbsp;</small></button><button class="round" id="m-full" aria-label="ملء الشاشة">${svg('full')}</button><button class="round" id="m-opts" aria-label="العرض والسجل">${svg('view')}</button></header>
     <span class="seg m-modes" id="m-modes" style="--n:3;--k:${MODES.findIndex(m => m[0] === mode)}"><i></i>${MODES.map(m => `<button data-m="${m[0]}" aria-pressed="${m[0] === mode}">${m[1]}</button>`).join('')}</span>
-    <div class="m-stage" id="m-stage"><div class="page" id="page"></div><div class="m-rail" id="m-rail" hidden><button class="m-knob" id="m-knob" aria-label="تمرير تلقائي: اسحب للأسفل لتزيد السرعة"><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg><b id="m-spd"></b></button></div></div>
+    <div class="m-stage" id="m-stage"><div class="page" id="page"></div><div class="m-rail" id="m-rail" hidden><button class="m-knob" id="m-knob" aria-label="تمرير تلقائي: اسحب للأسفل لتزيد السرعة"><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg><b id="m-spd"></b></button></div>
+      <button class="m-exit" id="m-exit" aria-label="الخروج من ملء الشاشة">${svg('unfull')}</button><button class="m-fab" id="m-fab" hidden aria-label="تشغيل">${svg('play', 'id="fab-ic"')}</button><output class="m-zoom" id="m-zoom" aria-live="polite"></output></div>
     <footer class="m-dock">
       <div class="m-load" id="m-load" hidden><span>تجهيز السمع على جهازك (مرة واحدة)…</span><div class="bar"><i id="m-fill"></i></div></div>
       <div class="m-chips"><button class="chip" id="h-chip" hidden></button><button class="chip gold" id="h-end" hidden>إنهاء وعرض النتيجة</button></div>
@@ -36,17 +38,18 @@ export async function openMushaf(host, mode, navFn, opts = {}) {
   pageEl = $('page'); M.mode = mode; M.exam = opts.exam || null; M.session = null; M.cursor = null; M.focus = null;
   Q = await quran(); tracker ||= new Tracker(Q); await store.load(Q.W);
   try { await document.fonts.load('40px Hafs', 'بسم'); } catch { /* */ }
+  if (S().gharib !== false) G.load().then(() => paint());
   if (M.exam) { M.exam.prevHide = S().hide; S().hide = true; }        // امتحان التسميع: الآيات مخفية لهذه الزيارة فقط
   if (!M.open || !$('mushaf')) return;
   player ||= new Player({ Q, page: () => M.page, goto: p => { if (!scrollMode()) goto(p); }, paint: () => paint(),
-    ui: (playing, busy) => { const b = $('pl-play'); if (!b) return; b.classList.toggle('on', playing); b.classList.toggle('busy', busy); b.setAttribute('aria-label', playing ? 'إيقاف مؤقت' : 'تشغيل'); $('pl-ic').firstChild.setAttribute('d', IC[playing ? 'pause' : 'play']); },
+    ui: (playing, busy) => { const b = $('pl-play'); if (!b) return; b.classList.toggle('on', playing); b.classList.toggle('busy', busy); b.setAttribute('aria-label', playing ? 'إيقاف مؤقت' : 'تشغيل'); $('pl-ic').firstChild.setAttribute('d', IC[playing ? 'pause' : 'play']); fab(); },
     repeat: f => { const el = $('pl-rep'); if (!el) return; el.hidden = !f; if (f) $('pl-rep-t').textContent = `تكرار الآية ${ar(Q.verses[f.vi][1])}: ${ar(f.n)} من ${ar(f.total)}`; },
     info: (line, where) => { if (M.mode === 'listen' && $('m-status')) { $('m-status').textContent = `${where} · ${line}`; $('m-status').className = 'm-status'; } } });
   M.player = player;                                                   // للفحص الآلي
   M.page = clampP(opts.page ?? store.data.last.page); tracker.reset(firstWord()); wire();
   if (opts.word != null) { M.cursor = Q.verseWord[Q.wordVerse[opts.word]]; M.focus = opts.word; M.page = Q.pageOfWord(opts.word); }
   renderPage(0); await enterMode(mode);
-  window.__next.mushaf = { M, store, tracker, asr, player, goto, endSession, startListening, pauseListening, setMode, feedUrl: async (url, speed) => feedAudio(await (await fetch(url)).arrayBuffer(), speed) };
+  window.__next.mushaf = { M, G, full, follow, setZoom, store, tracker, asr, player, goto, endSession, startListening, pauseListening, setMode, feedUrl: async (url, speed) => feedAudio(await (await fetch(url)).arrayBuffer(), speed) };
 }
 /** يُستدعى قبل مغادرة الشاشة: يحفظ الجلسة الجارية ويوقف المايك والتلاوة. */
 export async function closeMushaf() {
@@ -54,10 +57,11 @@ export async function closeMushaf() {
   if (M.session?.search) stopSearch();
   else if (M.session) { await pauseListening(); const sum = tracker.summary(); if (sum.recited) store.addSession(sum, M.session.hidden, Q); M.session = null; }
   if (M.exam) { store.data.settings.hide = M.exam.prevHide; M.exam = null; store.save(); }
-  player?.close(); mic.stop(); await store.flush(); pageEl = null;
+  player?.close(); mic.stop(); follow.stop(); if (full.on) full.set(false); await store.flush(); pageEl = null;
 }
 function wire() {
-  $('m-back').onclick = () => nav('home'); $('m-where').onclick = $('r-idx').onclick = indexSheet; $('m-opts').onclick = viewSheet;
+  $('m-back').onclick = () => nav('home'); $('m-where').onclick = $('r-idx').onclick = indexSheet; $('m-opts').onclick = viewSheet; $('m-full').onclick = () => full.set(true); $('m-exit').onclick = () => full.set(false);
+  $('m-fab').onclick = () => (M.mode === 'listen' ? $('pl-play') : $('mic')).click();
   $('m-modes').onclick = e => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); };
   $('r-next').onclick = () => (scrollMode() ? gotoSura(curSura + 1) : goto(M.page + 1)); $('r-prev').onclick = () => (scrollMode() ? gotoSura(curSura - 1) : goto(M.page - 1));
   pageEl.addEventListener('scroll', onScroll, { passive: true }); auto.wire();
@@ -70,8 +74,10 @@ function wire() {
   pageEl.addEventListener('click', onTap);
   let sx = 0, sy = 0, st = 0, on = false; const stage = $('m-stage');
   stage.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; st = Date.now(); on = true; });
-  stage.addEventListener('pointerup', e => { if (!on) return; on = false; if (scrollMode()) return; const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - st < 700) { swiped = Date.now(); goto(M.page + (dx > 0 ? 1 : -1)); } });
+  stage.addEventListener('pointerup', e => { if (!on) return; on = false; if (scrollMode() || Date.now() - pinch.at < 400) return; const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - st < 700) { swiped = Date.now(); goto(M.page + (dx > 0 ? 1 : -1)); } });
   stage.addEventListener('pointercancel', () => { on = false; });
+  pinch.wire(stage);
+  for (const ev of ['touchstart', 'wheel']) pageEl.addEventListener(ev, () => { follow.userAt = Date.now(); }, { passive: true });
 }
 addEventListener('resize', () => { if (M.open && pageEl && Q) fit(); });
 addEventListener('pointerup', () => { auto.held = false; }); addEventListener('pointercancel', () => { auto.held = false; });
@@ -80,7 +86,7 @@ addEventListener('keydown', e => { if (!M.open || !Q || !pageEl || $('app').clas
 async function enterMode(mode) {
   M.mode = mode; const el = $('m-modes'); [...el.querySelectorAll('button')].forEach((b, i) => { const on = b.dataset.m === mode; b.setAttribute('aria-pressed', on); if (on) el.style.setProperty('--k', i); });
   if (mode === 'listen') { $('m-status').textContent = '…'; try { await player.open(Q.wordVerse[M.cursor ?? firstWord()]); } catch { toast('تعذّر تحميل قائمة القرّاء. تأكد من الاتصال أول مرة'); } }
-  updateDock(); if (mode !== 'listen') idleStatus(); paint(); auto.show();
+  updateDock(); if (mode !== 'listen') idleStatus(); paint(); auto.show(); fab();
 }
 export async function setMode(mode) {
   if (mode === M.mode) return;
@@ -102,7 +108,9 @@ function fit() {
   if (scrollMode()) {                                            // خط واحد للسورة كلها: على عرض أطول سطر فيها (كما في صفحة المصحف)
     const cs = getComputedStyle(pageEl), iw = pageEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); let max = 1;
     for (const b of suraBlocks(curSura)) { const w = lineWidths(b.p); for (const i of b.idx) if (w[i] > max) max = w[i]; }
-    pageEl.style.setProperty('--fs', Math.min(iw / max * 100, 46).toFixed(2) + 'px'); return; }
+    const z = S().zoom || 1; pageEl.classList.toggle('zoomed', z > 1.02);          // التكبير: الأسطر تلتفّ كالخط الكبير
+    pageEl.style.setProperty('--fs', (Math.min(iw / max * 100, 46) * z).toFixed(2) + 'px'); return; }
+  pageEl.classList.remove('zoomed');
   const w = lineWidths(M.page), max = Math.max(...w), n = Q.pages[M.page - 1].length, cs = getComputedStyle(pageEl);
   const iw = pageEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), ih = pageEl.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   pageEl.style.setProperty('--fs', Math.min(iw / max * 100, ih / (Math.max(n, 9) * 1.78), 46).toFixed(2) + 'px');
@@ -206,7 +214,7 @@ function paint() {
   if (!pageEl || !Q) return;
   const s = M.session?.search ? null : M.session, hide = hiding(), heat = S().heat;
   pageEl.classList.toggle('session', !!s && !hide); pageEl.classList.toggle('hide', hide); pageEl.classList.toggle('heat', heat && !s);
-  const head = s ? tracker.head : -1, extraAt = new Set();
+  const head = s ? tracker.head : -1, extraAt = new Set(), gq = G.on() && !hide;
   if (scrollMode()) {                                              // التسميع أو التلاوة دخلا السورة التالية: نعرضها
     const want = head >= 0 && s?.live ? head : player?.playing && player.state ? Q.verseWord[player.state.vi] : -1;
     if (want >= 0 && want < Q.W && !wordEls.has(want)) { renderSura(Q.verses[Q.wordVerse[want]][0], { word: want }); return; } }
@@ -222,16 +230,85 @@ function paint() {
     } else {
       if (heat) { const h = store.heat(g); if (h) c += ' h' + h; }
       if (hide && M.cursor === g) c += ' cur'; else if (M.cursor === g) c += ' start-mark';
+      if (gq && G.map.has(g)) c += ' gq';
     }
     if (pl && pl.vi === Q.wordVerse[g]) { c += ' aya-play'; if (pl.g === g) c += ' word-play'; }
     if (el.className !== c) el.className = c;
   }
   if (!s) lastStatus = new Map();
   if ((S().layout === 'flow' || scrollMode()) && s?.live) center(wordEls.get(head), pageEl, true);
-  if (scrollMode() && pl && player.playing && pl.vi !== followVi) { followVi = pl.vi; const el = wordEls.get(pl.g >= 0 ? pl.g : Q.verseWord[pl.vi]), b = el && pageEl.getBoundingClientRect(), a = el && el.getBoundingClientRect();
-    if (el && (a.top < b.top + b.height * 0.12 || a.bottom > b.top + b.height * 0.8)) center(el, pageEl, true); }   // الآية المتلوّة تبقى ظاهرة
+  if (pl && player.playing) follow.start();
 }
-let followVi = -1;
+
+/* ---------- متابعة القارئ: الصفحة تنزل شوي شوي حتى يبقى سطر الكلمة المتلوّة قرب ثلث الشاشة ---------- */
+const follow = { raf: 0, pos: 0, userAt: 0,
+  start() { if (this.raf || S().follow === false) return; let last = performance.now(); this.pos = pageEl?.scrollTop || 0;
+    const step = t => { const dt = Math.min(0.1, (t - last) / 1000); last = t;
+      if (!pageEl || !player?.playing || !player.state || S().follow === false || pageEl.scrollHeight <= pageEl.clientHeight + 4) { this.raf = 0; return; }
+      this.raf = requestAnimationFrame(step);
+      if (Date.now() - this.userAt < 4000 || pinch.z) { this.pos = pageEl.scrollTop; return; }    // القارئ يمرّر بيده: نتركه قليلاً
+      const pl = player.state, el = wordEls.get(pl.g >= 0 ? pl.g : Q.verseWord[pl.vi]); if (!el) return;
+      if (Math.abs(pageEl.scrollTop - this.pos) > 2) this.pos = pageEl.scrollTop;
+      const a = el.getBoundingClientRect(), b = pageEl.getBoundingClientRect(), off = a.top + a.height / 2 - b.top - b.height * 0.36;
+      if (Math.abs(off) < 1) return;
+      this.pos += Math.abs(off) > b.height * 1.5 ? off : off * Math.min(1, dt * 1.4);              // بعيد جداً (قفزة): مباشرة، وإلا انسياب هادئ
+      pageEl.scrollTop = this.pos; };
+    this.raf = requestAnimationFrame(step); },
+  stop() { cancelAnimationFrame(this.raf); this.raf = 0; } };
+
+/* ---------- ملء الشاشة: الصفحة وحدها، مع زر خروج وزر التشغيل أو الميكروفون عائماً، والشاشة لا تنطفئ ---------- */
+const full = { on: false, lock: null,
+  async set(on) { this.on = on; const m = $('mushaf'); if (!m) return; m.classList.toggle('full', on); const a = anchor();
+    const d = document; try { if (on && !d.fullscreenElement && d.documentElement.requestFullscreen) await d.documentElement.requestFullscreen({ navigationUI: 'hide' }); else if (!on && d.fullscreenElement) await d.exitFullscreen(); } catch { /* آيفون: يكفي إخفاء ما حول الصفحة */ }
+    try { if (on) this.lock ||= await navigator.wakeLock?.request('screen'); else { await this.lock?.release?.(); this.lock = null; } } catch { /* */ }
+    fab(); requestAnimationFrame(() => { if (pageEl) { fit(); restore(a); } }); } };
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && full.on) full.set(false); });
+document.addEventListener('visibilitychange', async () => { if (!document.hidden && full.on && M.open) try { full.lock = await navigator.wakeLock?.request('screen'); } catch { /* */ } });
+function fab() { const b = $('m-fab'); if (!b) return; const m = M.mode; b.hidden = !full.on || m === 'read';
+  const on = m === 'listen' ? !!player?.playing : !!M.session?.live; b.classList.toggle('on', on); b.classList.toggle('mic', m === 'hifz');
+  b.setAttribute('aria-label', m === 'listen' ? (on ? 'إيقاف مؤقت' : 'تشغيل') : on ? 'توقّف مؤقت' : 'بدء التسميع'); $('fab-ic').firstChild.setAttribute('d', IC[m === 'hifz' ? 'mic' : on ? 'pause' : 'play']); }
+/** الكلمة الظاهرة عند ارتفاع y وموضعها: لنعيدها إلى مكانها بعد تغيير الحجم */
+function anchor(y) { if (!pageEl) return null; const b = pageEl.getBoundingClientRect(); y ??= b.top + b.height / 3;
+  let best = null, bd = 1e9; for (const el of wordEls.values()) { const r = el.getBoundingClientRect(), d = Math.abs(r.top + r.height / 2 - y); if (d < bd) { bd = d; best = el; } if (r.top > y + 400) break; }
+  return best && { el: best, top: best.getBoundingClientRect().top - b.top }; }
+function restore(a) { if (!a || !pageEl || !a.el.isConnected) return; const b = pageEl.getBoundingClientRect(); pageEl.scrollTop += a.el.getBoundingClientRect().top - b.top - a.top; auto.pos = pageEl.scrollTop; follow.pos = pageEl.scrollTop; }
+
+/* ---------- التكبير بإصبعين: معاينة سريعة بالتحجيم أثناء الشد، ثم يُعاد رسم الخط بالحجم الجديد ويُحفظ ---------- */
+const ZMIN = 1, ZMAX = 2.6, FMIN = 18, FMAX = 64;
+const pinch = { z: null, at: 0,
+  wire(stage) {
+    stage.addEventListener('gesturestart', e => e.preventDefault());             // سفاري: لا نكبّر الصفحة كلها
+    stage.addEventListener('touchstart', e => { if (e.touches.length !== 2 || M.session?.live || !pageEl) return; const [a, b] = e.touches;
+      const cy = (a.clientY + b.clientY) / 2; this.z = { d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, s: 1, cx: (a.clientX + b.clientX) / 2, cy, a: anchor(cy) }; auto.held = true; }, { passive: true });
+    stage.addEventListener('touchmove', e => { const z = this.z; if (!z || e.touches.length !== 2) return; e.preventDefault(); const [a, b] = e.touches;
+      const flow = S().layout === 'flow', cur = flow ? S().size : S().zoom || 1, lo = flow ? FMIN / cur : ZMIN / cur, hi = flow ? FMAX / cur : ZMAX / cur;
+      z.s = Math.max(lo * 0.92, Math.min(hi * 1.08, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / z.d0));
+      const r = pageEl.getBoundingClientRect(); pageEl.style.transformOrigin = `${z.cx - r.left}px ${z.cy - r.top}px`; pageEl.style.transform = `scale(${z.s.toFixed(3)})`;
+      zoomBadge(flow ? Math.max(FMIN, Math.min(FMAX, cur * z.s)) / 28 : Math.max(ZMIN, Math.min(ZMAX, cur * z.s))); }, { passive: false });
+    const end = e => { const z = this.z; if (!z || e.touches.length >= 2) return; this.z = null; this.at = swiped = Date.now(); pageEl.style.transform = ''; pageEl.style.transformOrigin = '';
+      if (Math.abs(z.s - 1) > 0.03) setZoom(z.s, z.a); };
+    stage.addEventListener('touchend', end); stage.addEventListener('touchcancel', end); } };
+/** يضرب الحجم الحالي بـ k (أو يضبطه على abs) ويحفظه؛ في «صفحة المصحف» مع التقليب ننتقل للتمرير لأن الصفحة الثابتة لا تكبر */
+function setZoom(k, a, abs) { const st = S(); a ||= anchor();
+  if (st.layout === 'flow') { st.size = Math.round(Math.max(FMIN, Math.min(FMAX, abs ?? st.size * k))); pageEl.style.setProperty('--qsize', st.size + 'px'); zoomBadge(st.size / 28); }
+  else { const z = Math.round(Math.max(ZMIN, Math.min(ZMAX, abs ?? (st.zoom || 1) * k)) * 20) / 20;
+    st.zoom = z; if (!scrollMode() && z > 1) { st.scroll = true; toast('صار العرض بالتمرير لأسفل حتى يكبر الخط'); store.save(); renderPage(0); auto.show(); if (!M.session) idleStatus(); a = null; }
+    fit(); zoomBadge(z); }
+  store.save(); restore(a); }
+function zoomBadge(z) { const el = $('m-zoom'); if (!el) return; el.textContent = `${ar(Math.round(z * 100))}٪`; el.classList.add('on'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), 900); }
+
+/* ---------- معاني الكلمات: «السراج في بيان غريب القرآن» (محمد الخضيري) منقولة حرفياً، تُلوَّن كلماتها وتُفتح باللمس ---------- */
+const G = { map: null, items: null, src: '', loading: null,
+  load() { return this.loading ||= fetch('data/gharib.json').then(r => r.json()).then(d => { this.items = d.items; this.src = d.src; const m = new Map();
+    d.items.forEach((it, i) => { for (let k = 0; k < it[1]; k++) { const g = it[0] + k; if (!m.has(g)) m.set(g, []); m.get(g).push(i); } }); this.map = m; }).catch(() => { this.loading = null; }); },
+  on() { return S().gharib !== false && M.mode !== 'hifz' && !!this.map; },
+  inVerse(vi) { const out = new Set(); if (!this.map) return []; for (let g = Q.verseWord[vi]; g < Q.verseWord[vi + 1]; g++) for (const i of this.map.get(g) || []) out.add(i); return [...out]; } };
+const ghWords = (g0, n) => { let h = ''; for (let g = g0; g < g0 + n; g++) h += Q.text[Q.wordFlat[g]] + ' '; return h.trim(); };
+const ghHTML = ids => ids.map(i => { const [g0, n, , mean] = G.items[i]; return `<div class="gh"><p class="quran">${ghWords(g0, n)}</p><p class="gh-m">${esc(mean)}</p></div>`; }).join('');
+const GH_SRC = '<p class="gh-src">من كتاب «السراج في بيان غريب القرآن» للدكتور محمد الخضيري، منقول كما هو.</p>';
+function meaningSheet(g) { const vi = Q.wordVerse[g];
+  sheet(`<h3>معنى الكلمة</h3><p class="muted">${verseLabel(vi)}</p>${ghHTML(G.map.get(g))}${GH_SRC}<div class="stack"><button class="btn line wide" id="gh-ayah">معاني الآية وخياراتها</button><button class="btn gold wide" id="gh-ok">إغلاق</button></div>`, (body, close) => {
+    body.querySelector('#gh-ok').onclick = () => close(); body.querySelector('#gh-ayah').onclick = () => { close(); setTimeout(() => ayahSheet(g), 260); }; }); }
 
 /* ---------- السمع: العامل والمايك (نفس مسار النسخة الحالية) ---------- */
 const asr = {
@@ -309,7 +386,7 @@ function updateDock() {
   $('h-end').hidden = m !== 'hifz' || !real || live;
   const chip = $('h-chip'); chip.hidden = m !== 'hifz' || !real;
   if (real) { const n = mistakeCount(); chip.textContent = n ? `الأخطاء: ${ar(n)}` : 'لا أخطاء'; chip.classList.toggle('none', !n); }
-  $('h-hide').setAttribute('aria-pressed', S().hide); $('h-hide').textContent = S().hide ? 'إظهار الآيات' : 'إخفاء الآيات';
+  fab(); $('h-hide').setAttribute('aria-pressed', S().hide); $('h-hide').textContent = S().hide ? 'إظهار الآيات' : 'إخفاء الآيات';
 }
 function onWords(m) {
   const s = M.session; if (!s) return;
@@ -387,6 +464,7 @@ function onTap(e) {
   const el = e.target.closest('.w, .e'); if (!el || M.session?.live) return;
   const g = el.classList.contains('w') ? +el.dataset.g : Q.verseWord[+el.dataset.v], st = M.session ? tracker.get(g) : null;
   if (st && st.status !== 'ok') return mistakeSheet(g, st);
+  if (!M.session && el.classList.contains('gq')) return meaningSheet(g);
   ayahSheet(g);
 }
 const KIND = { wrong: 'كلمة مختلفة', missed: 'كلمة ناقصة (لم أسمعها)', hint: 'كُشفت بتذكير' };
@@ -404,7 +482,7 @@ function ayahSheet(g) {
   const vi = Q.wordVerse[g], c = store.data.mist[g]?.c || 0, first = Q.verseWord[vi];
   sheet(`<h3>${verseLabel(vi)}</h3>${c ? `<p class="muted">تكرّر الخطأ في «${Q.text[Q.wordFlat[g]]}» ${nTimes(c)} من قبل.</p>` : ''}
     <div class="stack"><button class="btn gold wide" id="as-recite">سمّع من هذه الآية</button><button class="btn line wide" id="as-play">استمع من هذه الآية</button><button class="btn line wide" id="as-rep">كرّر هذه الآية للحفظ</button>
-    ${c ? '<button class="btn line wide" id="as-clear">احذف خطأ هذه الكلمة من السجل</button>' : ''}</div>`, (body, close) => {
+    ${c ? '<button class="btn line wide" id="as-clear">احذف خطأ هذه الكلمة من السجل</button>' : ''}</div>${(() => { const ids = S().gharib !== false ? G.inVerse(vi) : []; return ids.length ? `<h3 class="gh-h">معاني الكلمات</h3>${ghHTML(ids)}${GH_SRC}` : ''; })()}`, (body, close) => {
     body.querySelector('#as-recite').onclick = async () => { close(); if (M.session) await endSession(); if (M.mode !== 'hifz') await setMode('hifz'); M.cursor = first; M.focus = first; paint(); toast('اضغط الميكروفون وابدأ من هذه الآية'); };
     const listen = async o => { close(); if (M.session) await endSession(); if (M.mode !== 'listen') { M.cursor = first; await setMode('listen'); } player.playVerse(vi, o); };
     body.querySelector('#as-play').onclick = () => listen({});
@@ -461,15 +539,19 @@ function viewSheet() {
     const host = s.querySelector('#vw'), sw = (id, on) => `<button class="switch" role="switch" data-sw="${id}" aria-checked="${!!on}"></button>`;
     const draw = () => { const st = S(); host.innerHTML = `<div class="card group"><div class="row">طريقة العرض<span class="end"><span class="seg" style="--n:2;--k:${st.layout === 'flow' ? 1 : 0}"><i></i><button data-layout="page" aria-pressed="${st.layout !== 'flow'}">صفحة المصحف</button><button data-layout="flow" aria-pressed="${st.layout === 'flow'}">خط كبير</button></span></span></div>
         <div class="row">التنقّل<span class="end"><span class="seg" style="--n:2;--k:${st.scroll !== false ? 0 : 1}"><i></i><button data-scroll="1" aria-pressed="${st.scroll !== false}">تمرير لأسفل</button><button data-scroll="0" aria-pressed="${st.scroll === false}">تقليب صفحات</button></span></span></div>
-        ${st.layout === 'flow' ? `<div class="row"><span>حجم الخط</span><span class="end stepper"><button data-size="-2" aria-label="أصغر">−</button><b style="font-family:Hafs;font-size:${st.size}px;line-height:1.5">بِسۡمِ ٱللَّهِ</b><button data-size="2" aria-label="أكبر">+</button></span></div>` : '<div class="row"><small>الصفحة مطابقة لمصحف المدينة: ١٥ سطراً و٦٠٤ صفحات.</small></div>'}</div>
+        ${st.layout === 'flow' ? `<div class="row"><span>حجم الخط</span><span class="end stepper"><button data-size="-2" aria-label="أصغر">−</button><b style="font-family:Hafs;font-size:${st.size}px;line-height:1.5">بِسۡمِ ٱللَّهِ</b><button data-size="2" aria-label="أكبر">+</button></span></div>` : `<div class="row"><span>تكبير الخط</span><span class="end stepper"><button data-zoom="-0.25" aria-label="أصغر">−</button><b>${ar(Math.round((st.zoom || 1) * 100))}٪</b><button data-zoom="0.25" aria-label="أكبر">+</button></span></div>`}
+        <div class="row"><small>${st.layout === 'flow' ? '' : 'الصفحة مطابقة لمصحف المدينة: ١٥ سطراً و٦٠٤ صفحات. '}وتقدر تكبّر وتصغّر بإصبعين على الصفحة.</small></div></div>
       <div class="card group"><div class="row"><div>تظليل مواضع الأخطاء السابقة<small>تُلوَّن الكلمات التي تكرّر فيها الخطأ</small></div><span class="end">${sw('heat', st.heat)}</span></div>
-        <div class="row"><div>إخفاء الآيات عند الحفظ<small>تنكشف كل كلمة حين تُقرأ صحيحة</small></div><span class="end">${sw('hide', st.hide)}</span></div></div>
+        <div class="row"><div>إخفاء الآيات عند الحفظ<small>تنكشف كل كلمة حين تُقرأ صحيحة</small></div><span class="end">${sw('hide', st.hide)}</span></div>
+        <div class="row"><div>معاني الكلمات<small>الكلمات الملوّنة: المسها لترى معناها</small></div><span class="end">${sw('gharib', st.gharib !== false)}</span></div>
+        <div class="row"><div>متابعة القارئ<small>عند الاستماع تنزل الصفحة وحدها مع التلاوة</small></div><span class="end">${sw('follow', st.follow !== false)}</span></div></div>
       <div class="stack"><button class="btn line wide" id="vw-hist">سجلّ التسميع والأخطاء</button>${new URLSearchParams(location.search).has('test') ? '<button class="btn line wide" id="vw-file">تجربة بملف صوتي</button>' : ''}<button class="btn gold wide" id="vw-ok">تمّ</button></div>`; };
     host.onclick = e => { const st = S(), t = e.target, b = t.closest('[data-sw]'), ly = t.closest('[data-layout]'), sz = t.closest('[data-size]'), sc = t.closest('[data-scroll]');
       if (sc) { st.scroll = sc.dataset.scroll === '1'; store.save(); draw(); renderPage(0); auto.show(); if (!M.session) idleStatus(); return; }
-      if (b) { st[b.dataset.sw] = !st[b.dataset.sw]; b.setAttribute('aria-checked', st[b.dataset.sw]); store.save(); paint(); updateDock(); if (!M.session) idleStatus(); }
+      if (b) { const k = b.dataset.sw, dflt = k === 'gharib' || k === 'follow'; st[k] = dflt ? st[k] === false : !st[k]; b.setAttribute('aria-checked', dflt ? st[k] !== false : st[k]); if (k === 'gharib' && st[k] !== false) G.load().then(() => paint()); if (k === 'follow') follow.stop(); store.save(); paint(); updateDock(); if (!M.session) idleStatus(); }
       else if (ly) { st.layout = ly.dataset.layout; store.save(); draw(); renderPage(0); }
-      else if (sz) { st.size = Math.max(22, Math.min(48, st.size + +sz.dataset.size)); store.save(); draw(); renderPage(0); }
+      else if (sz) { st.size = Math.max(FMIN, Math.min(FMAX, st.size + +sz.dataset.size)); store.save(); draw(); renderPage(0); }
+      else if (t.closest('[data-zoom]')) { setZoom(1, null, (st.zoom || 1) + +t.closest('[data-zoom]').dataset.zoom); draw(); }
       else if (t.id === 'vw-ok') close(); else if (t.id === 'vw-hist') historySheet(); else if (t.id === 'vw-file') { close(); if (M.mode !== 'hifz') setMode('hifz').then(() => $('m-file').click()); else $('m-file').click(); } };
     draw();
   });
