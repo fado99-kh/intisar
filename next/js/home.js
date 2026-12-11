@@ -20,12 +20,12 @@ export async function renderHome(host, nav, first) {
     <header class="hello"><div><small>${hijri(now, s.hijriAdj)} · ${gdate(now, { weekday: 'long', day: 'numeric', month: 'long' })}</small><h2>${greet(now.getHours())}، <b>${esc(profiles.me.name)}</b></h2></div>
       <button class="avatar press" id="h-me" aria-label="الملف الشخصي والإعدادات">${esc([...profiles.me.name][0] || '؟')}</button></header>
     <div id="h-prayer"></div>
+    <h3>الأقسام</h3>
+    <div class="grid" id="h-grid">${SECTIONS.map((x, i) => `<button class="sec" data-s="${x[0]}"><span class="ico"><img src="icons/${x[2]}.webp" alt="" width="60" height="60"></span>${x[1]}</button>`).join('')}</div>
     <div class="duo">
       <button class="card cont press" id="h-cont"><span class="tag">${prog.last ? 'تابع القراءة' : 'ابدأ القراءة'}</span><div class="aya skel" id="h-aya">.</div><div class="meta" id="h-meta">صفحة ${ar(page)}</div><div class="bar"><i id="h-bar"></i></div></button>
       <button class="card goal press" id="h-goal" aria-label="هدف اليوم"><svg class="ring" viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="42"/><circle class="fg" id="h-ring" pathLength="1" cx="50" cy="50" r="42"/><text x="50" y="58" id="h-n">${ar(0)}</text></svg><b>هدف اليوم</b><small>من ${ar(s.goal)} آيات</small></button>
     </div>
-    <h3>الأقسام</h3>
-    <div class="grid" id="h-grid">${SECTIONS.map((x, i) => `<button class="sec" data-s="${x[0]}"><span class="ico"><img src="icons/${x[2]}.webp" alt="" width="60" height="60"></span>${x[1]}</button>`).join('')}</div>
     <div id="h-rev"></div>
     <button class="card rev press" id="h-events" style="width:100%;text-align:right"><div><b>المناسبات الإسلامية</b><small id="h-ev-next">الأعياد والمواسم القادمة</small></div><span class="btn line" style="pointer-events:none">افتح</span></button>
     <button class="card rev press" id="h-review" style="width:100%;text-align:right"><div><b>مراجعة اليوم</b><small>مواضع الخطأ والسور التي حان وقتها</small></div><span class="btn line" style="pointer-events:none">افتح</span></button>

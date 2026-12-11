@@ -473,3 +473,7 @@ button.row{transition:background var(--t-fast)} button.row:active{background:col
 .m-fab svg{width:1.5rem;height:1.5rem}.m-fab:not(.mic) svg path{fill:currentColor;stroke-width:1.4}
 .m-fab.mic.on{background:var(--bad);color:#fff}
 .mushaf.full .page.scroll{padding-top:3.2rem;padding-bottom:6rem}
+/* آيفون: الصفحة القابلة للتمرير كانت تُرسم فوق الشريط الجانبي؛ ترتيب طبقات صريح */
+.m-stage{isolation:isolate}.m-stage>.page{z-index:1}
+.m-rail,.m-exit,.m-fab,.m-zoom{transform:translateZ(0)}.m-rail{z-index:5}
+

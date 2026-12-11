@@ -134,7 +134,7 @@ function renderSura(s, opts = {}) {
   let h = '';
   for (const b of blocks) h += `<section class="pg" data-p="${b.p}">${linesHTML(b.p, b.idx)}<div class="pg-n">${ar(b.p)}</div></section>`;
   h += s < 114 ? `<button class="btn gold wide next-sura" id="m-nexts" data-s="${s + 1}"><small>السورة التالية</small>سورة ${nx}</button>` : '<p class="sura-end">خُتم المصحف</p>';
-  pageEl.innerHTML = h; pageEl.classList.add('scroll'); pageEl.classList.toggle('flow', flow); pageEl.classList.remove('few', 'turn-fwd', 'turn-back'); pageEl.style.setProperty('--qsize', S().size + 'px');
+  pageEl.innerHTML = `<div class="pg-wrap">${h}</div>`; pageEl.classList.add('scroll'); pageEl.classList.toggle('flow', flow); pageEl.classList.remove('few', 'turn-fwd', 'turn-back'); pageEl.style.setProperty('--qsize', S().size + 'px');
   wordEls = new Map(); pageEl.querySelectorAll('.w').forEach(el => wordEls.set(+el.dataset.g, el));
   $('m-nexts')?.addEventListener('click', e => { e.stopPropagation(); gotoSura(s + 1); });
   fit(); paint();
@@ -161,8 +161,8 @@ const auto = { v: 0, r: 0, pos: 0, raf: 0, held: false,
     const lvl = this.v ? Math.max(1, Math.round(this.r * 10)) : 0; $('m-spd').textContent = lvl ? ar(lvl) : ''; rail.classList.toggle('on', !!lvl);
     if (this.v && !this.raf) { this.pos = pageEl.scrollTop; let last = performance.now(); const step = t => { if (!this.v || !pageEl) { this.raf = 0; return; }
         const dt = Math.min(0.1, (t - last) / 1000); last = t;
-        if (Math.abs(pageEl.scrollTop - this.pos) > 3) this.pos = pageEl.scrollTop;    // القارئ مرّر بيده: نكمل من موضعه
-        if (!this.held) { this.pos += this.v * dt; pageEl.scrollTop = this.pos; }
+        if (Math.abs(pageEl.scrollTop - Math.floor(this.pos)) > 3) { this.pos = pageEl.scrollTop; glideReset(); }    // القارئ مرّر بيده: نكمل من موضعه
+        if (!this.held) this.pos = glideTo(this.pos + this.v * dt);
         if (pageEl.scrollTop + pageEl.clientHeight >= pageEl.scrollHeight - 2) { this.stop(); return; }
         this.raf = requestAnimationFrame(step); };
       this.raf = requestAnimationFrame(step); } },
@@ -241,20 +241,26 @@ function paint() {
 }
 
 /* ---------- متابعة القارئ: الصفحة تنزل شوي شوي حتى يبقى سطر الكلمة المتلوّة قرب ثلث الشاشة ---------- */
-const follow = { raf: 0, pos: 0, userAt: 0,
-  start() { if (this.raf || S().follow === false) return; let last = performance.now(); this.pos = pageEl?.scrollTop || 0;
+const follow = { raf: 0, pos: 0, v: 0, userAt: 0,
+  start() { if (this.raf || S().follow === false) return; let last = performance.now(); this.pos = pageEl?.scrollTop || 0; this.v = 0;
     const step = t => { const dt = Math.min(0.1, (t - last) / 1000); last = t;
       if (!pageEl || !player?.playing || !player.state || S().follow === false || pageEl.scrollHeight <= pageEl.clientHeight + 4) { this.raf = 0; return; }
       this.raf = requestAnimationFrame(step);
-      if (Date.now() - this.userAt < 4000 || pinch.z) { this.pos = pageEl.scrollTop; return; }    // القارئ يمرّر بيده: نتركه قليلاً
+      if (Date.now() - this.userAt < 4000 || pinch.z) { this.pos = pageEl.scrollTop; this.v = 0; return; }    // القارئ يمرّر بيده: نتركه قليلاً
       const pl = player.state, el = wordEls.get(pl.g >= 0 ? pl.g : Q.verseWord[pl.vi]); if (!el) return;
-      if (Math.abs(pageEl.scrollTop - this.pos) > 2) this.pos = pageEl.scrollTop;
+      if (Math.abs(pageEl.scrollTop - Math.floor(this.pos)) > 2) { this.pos = pageEl.scrollTop; this.v = 0; }
       const a = el.getBoundingClientRect(), b = pageEl.getBoundingClientRect(), off = a.top + a.height / 2 - b.top - b.height * 0.36;
-      if (Math.abs(off) < 1) return;
-      this.pos += Math.abs(off) > b.height * 1.5 ? off : off * Math.min(1, dt * 1.4);              // بعيد جداً (قفزة): مباشرة، وإلا انسياب هادئ
-      pageEl.scrollTop = this.pos; };
+      if (Math.abs(off) < 0.5 && Math.abs(this.v) < 0.5) return;
+      if (Math.abs(off) > b.height * 1.5) { this.v = 0; this.pos = glideTo(this.pos + off); return; }       // بعيد جداً (قفزة): مباشرة
+      this.v += (1.6 * off - 2.5 * this.v) * dt;                                                    // نابض مُخمَّد: يبدأ بهدوء ويقف بهدوء، بلا هزّة
+      this.pos = glideTo(this.pos + this.v * dt); };
     this.raf = requestAnimationFrame(step); },
   stop() { cancelAnimationFrame(this.raf); this.raf = 0; } };
+
+/** تمرير بدقة أقل من بكسل: الجزء الصحيح بـ scrollTop والكسر بإزاحة المحتوى، فلا يتقطّع النزول البطيء (خاصة على الآيفون) */
+function glideTo(pos) { const max = pageEl.scrollHeight - pageEl.clientHeight; pos = Math.max(0, Math.min(max, pos)); const i = Math.floor(pos); pageEl.scrollTop = i;
+  const w = pageEl.firstElementChild; if (w?.classList.contains('pg-wrap')) w.style.transform = pos - i > 0.01 ? `translate3d(0,${(i - pos).toFixed(2)}px,0)` : ''; return pos; }
+function glideReset() { const w = pageEl?.firstElementChild; if (w?.classList?.contains('pg-wrap')) w.style.transform = ''; }
 
 /* ---------- ملء الشاشة: الصفحة وحدها، مع زر خروج وزر التشغيل أو الميكروفون عائماً، والشاشة لا تنطفئ ---------- */
 const full = { on: false, lock: null,
