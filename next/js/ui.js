@@ -30,9 +30,18 @@ let toastT;
 export const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2800); };
 
 /** لوحة سفلية. تعيد وعداً يُحل عند الإغلاق بالقيمة الممرَّرة لـclose. */
-let sheetDone;
+let sheetDone, dragWired = false;
+/** سحب اللوحة لتحت يغلقها (من أعلاها، أو من أي مكان إن كان محتواها في أوله)، وإلا ترجع لمكانها */
+function wireDrag(s) { if (dragWired) return; dragWired = true; let y0 = 0, x0 = 0, t0 = 0, dy = 0, on = false, decided = false;
+  s.addEventListener('touchstart', e => { if (e.touches.length !== 1 || e.target.closest('input[type=range], textarea')) return; y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; t0 = performance.now(); dy = 0; decided = false; on = s.scrollTop <= 0 || !!e.target.closest('.grab'); }, { passive: true });
+  s.addEventListener('touchmove', e => { if (!on) return; const d = e.touches[0].clientY - y0, dx = e.touches[0].clientX - x0;
+    if (!decided) { if (Math.abs(d) < 6 && Math.abs(dx) < 6) return; decided = true; if (d <= 0 || Math.abs(dx) > Math.abs(d)) { on = false; return; } }
+    e.preventDefault(); dy = Math.max(0, d); s.style.transition = 'none'; s.style.transform = `translateY(${dy}px)`; }, { passive: false });
+  const end = () => { if (!on) return; on = false; const v = dy / Math.max(1, performance.now() - t0); s.style.transition = ''; s.style.transform = '';
+    if (dy > Math.min(140, s.offsetHeight * .28) || (dy > 30 && v > .55)) sheetDone?.(); };
+  s.addEventListener('touchend', end); s.addEventListener('touchcancel', end); }
 export const sheet = (html, wire) => new Promise(res => {
-  sheetDone?.(); const s = $('sheet'); s.innerHTML = '<div class="grab"></div>' + html; s.scrollTop = 0;
+  sheetDone?.(); const s = $('sheet'); wireDrag(s); s.style.transform = ''; s.innerHTML = '<div class="grab"></div>' + html; s.scrollTop = 0;
   const close = v => { if (sheetDone !== done) return; sheetDone = null; app().classList.remove('sheet-open'); res(v); }, done = () => close();
   sheetDone = done; $('scrim').onclick = done; wire?.(s, close); raf2(() => { if (sheetDone === done) app().classList.add('sheet-open'); });   // لا تفتحها إن أُغلقت قبل أول إطار
 });

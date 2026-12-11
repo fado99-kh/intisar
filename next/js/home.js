@@ -11,6 +11,9 @@ const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1
 export const hijri = (d = new Date(), adj = 0) => '⁨' + new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-' + nu(), { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(d.getTime() + adj * 864e5)) + '⁩';
 const greet = hr => hr < 4 ? 'طاب مساؤك' : hr < 12 ? 'صباح الخير' : hr < 17 ? 'طاب يومك' : 'مساء الخير';
 let timer;
+const RI = { review: 'M4.5 12a7.5 7.5 0 0 1 13-5.1M19.5 12a7.5 7.5 0 0 1-13 5.1M18 3.5v3.8h-3.8M6 20.5v-3.8h3.8', events: 'M19.5 14.2A7.8 7.8 0 1 1 9.8 4.5a6.2 6.2 0 0 0 9.7 9.7z', stats: 'M5.5 19.5v-7M12 19.5v-14M18.5 19.5v-9', target: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z' };
+const ri = k => `<span class="ri" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${RI[k]}"/></svg></span>`;
+const CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5 9 12l5.5 5.5"/></svg>';
 
 export async function renderHome(host, nav, first) {
   clearInterval(timer);
@@ -27,9 +30,11 @@ export async function renderHome(host, nav, first) {
       <button class="card goal press" id="h-goal" aria-label="هدف اليوم"><svg class="ring" viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="42"/><circle class="fg" id="h-ring" pathLength="1" cx="50" cy="50" r="42"/><text x="50" y="58" id="h-n">${ar(0)}</text></svg><b>هدف اليوم</b><small>من ${ar(s.goal)} آيات</small></button>
     </div>
     <div id="h-rev"></div>
-    <button class="card rev press" id="h-events" style="width:100%;text-align:right"><div><b>المناسبات الإسلامية</b><small id="h-ev-next">الأعياد والمواسم القادمة</small></div><span class="btn line" style="pointer-events:none">افتح</span></button>
-    <button class="card rev press" id="h-review" style="width:100%;text-align:right"><div><b>مراجعة اليوم</b><small>مواضع الخطأ والسور التي حان وقتها</small></div><span class="btn line" style="pointer-events:none">افتح</span></button>
-    <button class="card rev press" id="h-stats" style="width:100%;text-align:right"><div><b>إحصائياتي</b><small>سلسلة الأيام، الجلسات، ونسبة الحفظ</small></div><span class="btn line" style="pointer-events:none">عرض</span></button>`;
+    <div class="card group more">
+      <button class="row" id="h-review">${ri('review')}<div>مراجعة اليوم<small>مواضع الخطأ والسور التي حان وقتها</small></div>${CHEV}</button>
+      <button class="row" id="h-events">${ri('events')}<div>المناسبات الإسلامية<small id="h-ev-next">الأعياد والمواسم القادمة</small></div>${CHEV}</button>
+      <button class="row" id="h-stats">${ri('stats')}<div>إحصائياتي<small>سلسلة الأيام، الجلسات، ونسبة الحفظ</small></div>${CHEV}</button>
+    </div>`;
   $('h-stats').onclick = () => nav('stats'); $('h-review').onclick = () => nav('review'); $('h-events').onclick = () => nav('events');
   import('./events.js').then(({ upcoming, leftText }) => { const e = upcoming(s.hijriAdj || 0, new Date(), 370)[0], el = $('h-ev-next'); if (e && el) el.textContent = `${e.name} ${leftText(e.left)}`; });
   $('h-me').onclick = () => nav('settings'); $('h-cont').onclick = () => nav('read');
@@ -45,7 +50,7 @@ export async function renderHome(host, nav, first) {
     $('h-meta').textContent = `${Q.suras[v[0] - 1].name} · الآية ${ar(v[1])} · صفحة ${ar(page)}`;
     const top = Object.entries(prog.mist || {}).map(([g, e]) => ({ g: +g, ...e })).sort((a, b) => b.c - a.c || a.t - b.t)[0];
     if (top) { const w = Q.verseOfWord(top.g), days = Math.floor((Date.now() - top.t) / 864e5);
-      $('h-rev').innerHTML = `<div class="card rev"><div><b>مراجعة مقترحة</b><small>${Q.suras[w.s - 1].name} · الآية ${ar(w.a)} · ${days ? `آخر خطأ قبل ${ar(days)} يوم` : 'آخر خطأ اليوم'}</small></div><button class="btn gold press">ابدأ</button></div>`;
+      $('h-rev').innerHTML = `<button class="card rv-card press">${ri('target')}<div><b>مراجعة مقترحة</b><small>${Q.suras[w.s - 1].name} ${ar(w.a)} · ${days ? `آخر خطأ قبل ${ar(days)} يوم` : 'آخر خطأ اليوم'}</small></div><span class="go">ابدأ</span></button>`;
       $('h-rev').querySelector('button').onclick = () => nav('hifz', { word: top.g }); }
   }).catch(() => { const aya = $('h-aya'); if (aya) { aya.classList.remove('skel'); aya.textContent = ''; } });
 }
