@@ -1,5 +1,5 @@
 // الإقلاع والتنقل.
-import { $, root, vt, raf2, esc, app } from './ui.js';
+import { $, root, vt, raf2, esc, app, hist, closeSheet } from './ui.js';
 import { profiles } from './profile.js';
 import { applyLook } from './theme.js';
 import { createProfile, pickProfile, unlock } from './onboard.js';
@@ -36,7 +36,8 @@ function section(host, id) {
 const MUSHAF = ['read', 'listen', 'hifz'];
 export async function nav(name, opts = {}) {
   await closeMushaf(); if (cleanup) { const c = cleanup; cleanup = null; try { (await c)?.(); } catch { /* */ } }
-  if (name === 'boot') return boot();
+  if (name === 'boot') { hist.reset(); return boot(); }
+  if (name === 'home') hist.drop('v'); else if (!hist.has('v')) hist.push('v');
   const host = $('view'), from = opts.from;
   const draw = () => { host.scrollTop = 0; host.classList.remove('bare'); current = name; setTab({ qibla: 'prayer', listen: 'read', adhkar: 'home', tasbih: 'home', stats: 'home', events: 'home', exam: 'hifz', review: 'hifz' }[name] || name); $('tabs').classList.toggle('away', MUSHAF.includes(name));
     if (name === 'home') renderHome(host, nav, opts.first); else if (MUSHAF.includes(name)) openMushaf(host, name, nav, opts); else if (name === 'settings') renderSettings(host, nav, () => nav('settings', { quiet: true })); else if (VIEWS[name]) cleanup = VIEWS[name](host, nav, opts); else section(host, name); };
@@ -53,7 +54,7 @@ async function boot() {
   else if (!profiles.me) await pickProfile();
   else if (profiles.settings.lockOnOpen) await unlock(profiles.me, false);
   applyLook(); platform.persist();
-  nav('home', { first: true }); trap();
+  nav('home', { first: true });
   setTimeout(warm, 6000);
 }
 // بعد كل فتح: نكمل ما ينقص للعمل بلا إنترنت (الصغير دائماً، والثقيل ٥٠ ميغا مرة واحدة إلا مع «توفير البيانات»).
@@ -63,14 +64,11 @@ async function warm() {
   cacheAdhan();
   offline.prepare({ heavy: !navigator.connection?.saveData, extra: R ? [`../../data/timing/${R.qid}.json`] : [] });
 }
-// زر الرجوع في أندرويد: يغلق اللوحة المفتوحة، ثم يرجع من القسم إلى الرئيسية، ومن الرئيسية يخرج من التطبيق.
-let trapped = false; const trap = () => { history.pushState({ app: 1 }, ''); trapped = true; };
-addEventListener('popstate', () => {
-  if (!trapped || !profiles.me) return; trapped = false;
-  if (app().classList.contains('sheet-open')) { $('scrim').click(); return trap(); }
-  if (current === 'home') return;                                  // خروج طبيعي
-  const b = $('v-back') || $('m-back'); if (b) b.click(); else nav('home'); trap();
-});
+// الرجوع (سحب الحافة في الآيفون، زر الرجوع في أندرويد): يغلق اللوحة المفتوحة، ثم يرجع من القسم إلى الرئيسية، ومن الرئيسية يخرج.
+hist.onPop = m => {
+  if (m === 's') { closeSheet(); return; }
+  if (m === 'v' && current !== 'home') { const b = $('v-back') || $('m-back'); if (b) b.click(); else nav('home'); }
+};
 adhanWatch(() => !!M.session?.live);
 window.__next = { profiles, nav, db, offline, get view() { return current; } };
 const q = new URLSearchParams(location.search);

@@ -29,6 +29,21 @@ export const MARK = '<svg class="mark" viewBox="-60 -60 120 120" aria-hidden="tr
 let toastT;
 export const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2800); };
 
+/** سجل التنقل: كل قسم مفتوح وكل لوحة لها خطوة في سجل المتصفح، فسحب الرجوع في الآيفون وزر الرجوع في أندرويد
+ *  يرجعان خطوة واحدة. كان التطبيق يضيف خطوة واحدة عند الإقلاع والشعار ما زال ظاهراً، فيعرض الآيفون صورة الشعار عند السحب. */
+export const hist = { marks: [], ignore: 0, queue: [], backs: 0, onPop: null,
+  has(m) { return this.marks.includes(m); },
+  push(m) { this.marks.push(m); const st = { m: this.marks.slice() }; if (this.ignore || this.backs) this.queue.push(st); else history.pushState(st, ''); },
+  drop(m) { if (this.marks[this.marks.length - 1] !== m) return; this.marks.pop(); if (this.queue.length) { this.queue.pop(); return; }
+    if (!this.backs++) setTimeout(() => { const n = this.backs; this.backs = 0; this.ignore++; history.go(-n); });   // رجعة واحدة لعدة خطوات (رجعتان متتاليتان قد تُدمجان)
+  },
+  reset() { this.marks = []; this.ignore = 0; this.queue = []; this.backs = 0; try { history.replaceState(null, ''); } catch { /* */ } } };
+addEventListener('popstate', () => {
+  if (hist.ignore) { if (--hist.ignore === 0) { const q = hist.queue; hist.queue = []; for (const st of q) history.pushState(st, ''); } return; }
+  const now = history.state?.m || [], gone = hist.marks.slice(now.length); hist.marks = now.slice();
+  for (const m of gone.reverse()) hist.onPop?.(m);
+});
+
 /** لوحة سفلية. تعيد وعداً يُحل عند الإغلاق بالقيمة الممرَّرة لـclose. */
 let sheetDone, dragWired = false;
 /** سحب اللوحة لتحت يغلقها (من أعلاها، أو من أي مكان إن كان محتواها في أوله)، وإلا ترجع لمكانها */
@@ -40,10 +55,12 @@ function wireDrag(s) { if (dragWired) return; dragWired = true; let y0 = 0, x0 =
   const end = () => { if (!on) return; on = false; const v = dy / Math.max(1, performance.now() - t0); s.style.transition = ''; s.style.transform = '';
     if (dy > Math.min(140, s.offsetHeight * .28) || (dy > 30 && v > .55)) sheetDone?.(); };
   s.addEventListener('touchend', end); s.addEventListener('touchcancel', end); }
+export const closeSheet = () => sheetDone?.();
 export const sheet = (html, wire) => new Promise(res => {
-  sheetDone?.(); const s = $('sheet'); wireDrag(s); s.style.transform = ''; s.innerHTML = '<div class="grab"></div>' + html; s.scrollTop = 0;
-  const close = v => { if (sheetDone !== done) return; sheetDone = null; app().classList.remove('sheet-open'); res(v); }, done = () => close();
-  sheetDone = done; $('scrim').onclick = done; wire?.(s, close); raf2(() => { if (sheetDone === done) app().classList.add('sheet-open'); });   // لا تفتحها إن أُغلقت قبل أول إطار
+  const swap = !!sheetDone; sheetDone?.(true); const s = $('sheet'); wireDrag(s); s.style.transform = ''; s.innerHTML = '<div class="grab"></div>' + html; s.scrollTop = 0;
+  if (!swap || !hist.has('s')) hist.push('s');
+  const close = (v, keep) => { if (sheetDone !== done) return; sheetDone = null; if (keep !== true) { hist.drop('s'); app().classList.remove('sheet-open'); } res(v); }, done = k => close(undefined, k);
+  sheetDone = done; $('scrim').onclick = () => done(); wire?.(s, close); raf2(() => { if (sheetDone === done) app().classList.add('sheet-open'); });   // لا تفتحها إن أُغلقت قبل أول إطار
 });
 export const confirmSheet = (title, text, yes, danger) => sheet(`<h3>${title}</h3><p class="muted">${text}</p><div class="stack"><button class="btn ${danger ? 'danger' : 'gold'} wide" data-y>${yes}</button><button class="btn line wide" data-n>إلغاء</button></div>`,
   (s, close) => { s.querySelector('[data-y]').onclick = () => close(true); s.querySelector('[data-n]').onclick = () => close(false); });

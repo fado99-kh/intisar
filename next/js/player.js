@@ -8,6 +8,65 @@ const plural = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : (n % 
 export const nAyat = n => plural(n, 'آية واحدة', 'آيتان', 'آيات', 'آية'), nWords = n => plural(n, 'كلمة واحدة', 'كلمتان', 'كلمات', 'كلمة'), nTimes = n => plural(n, 'مرة واحدة', 'مرتان', 'مرات', 'مرة');
 const repLabel = n => n === 0 ? 'بلا توقف' : nTimes(n);
 
+/* وصل الآيات: ملفات بعض القرّاء (العفاسي، الحصري، المنشاوي، الشريم، الشاطري، الرفاعي) مجمّعة من تسجيل لكل آية،
+   فينقطع صدى الصوت فجأة إلى صمت رقمي تام بين الآيتين ويبدو التلاوة متقطعة. نكمل الصدى المقطوع بذيل صدى قصير
+   يُحسب من آخر ثلث ثانية من الآية نفسها، ويُشغَّل بـWeb Audio بجانب الصوت عند لحظة القطع بالضبط.
+   الصوت الأصلي لا يمر عبر Web Audio، فالتشغيل مع قفل الشاشة يبقى كما هو؛ والقرّاء بتسجيل متصل لا يُلمسون (لا صمت تام عندهم). */
+const Tail = { ac: null, ir: null, cache: new Map(), metas: new Map(), live: new Set(),
+  ctx() {
+    try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch { /* */ }
+    if (!this.ac) { try { this.ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; } }
+    if (this.ac.state !== 'running') this.ac.resume().catch(() => {}); return this.ac;
+  },
+  impulse(sr) { if (this.ir?.sampleRate === sr) return this.ir; const n = Math.round(sr * 1.1), b = this.ac.createBuffer(2, n, sr);
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) { const t = i / sr; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * 6.2) * Math.min(1, t / 0.004); } }
+    return this.ir = b; },
+  async bytes(p, a, b) {
+    if (p.srcBlob) return { buf: await p.srcBlob.slice(a, b).arrayBuffer(), total: p.srcBlob.size };
+    const r = await fetch(p.srcUrl, { headers: { Range: `bytes=${a}-${b - 1}` } }); if (r.status !== 206) throw new Error('range');
+    return { buf: await r.arrayBuffer(), total: +((r.headers.get('Content-Range') || '').split('/')[1]) || 0 };
+  },
+  async meta(p, vt0) {
+    const k = p.srcUrl; if (this.metas.has(k)) return this.metas.get(k);
+    let { buf, total } = await this.bytes(p, 0, 10); const h = new Uint8Array(buf);
+    if (!total) total = +(await fetch(p.srcUrl, { method: 'HEAD' })).headers.get('Content-Length') || 0;   // Content-Range غير مكشوف عبر CORS
+    const start = h[0] === 0x49 && h[1] === 0x44 && h[2] === 0x33 ? 10 + ((h[6] & 127) << 21 | (h[7] & 127) << 14 | (h[8] & 127) << 7 | (h[9] & 127)) : 0;
+    const d = p.audio.duration, m = { start, total, ms: Number.isFinite(d) && d > 0 ? d * 1000 : vt0 };
+    if (!total || !m.ms) throw new Error('meta'); this.metas.set(k, m); return m;
+  },
+  async prepare(key, p, vt, lastEnd) {
+    this.cache.set(key, null); const ac = this.ac; if (!ac) return;
+    try {
+      const m = await this.meta(p, lastEnd), bpm = (m.total - m.start) / m.ms, B = vt[1];
+      const a = Math.max(m.start, Math.floor(m.start + (B - 700) * bpm)), b = Math.min(m.total, Math.ceil(m.start + (B + 300) * bpm));
+      const { buf } = await this.bytes(p, a, b), ab = await ac.decodeAudioData(buf);
+      const sr = ab.sampleRate, d0 = ab.getChannelData(0), d1 = ab.numberOfChannels > 1 ? ab.getChannelData(1) : d0, chunkT = (a - m.start) / bpm;
+      const exp = Math.round((B - chunkT) / 1000 * sr), minRun = Math.round(sr * 0.012), win = sr * 0.16; let best = null;
+      for (let i = 0, run = 0; i <= d0.length; i++) {
+        if (i < d0.length && Math.abs(d0[i]) < 3e-4 && Math.abs(d1[i]) < 3e-4) { run++; continue; }
+        if (run >= minRun) { const dist = Math.abs(i - exp); if (dist < win && (!best || dist < best.dist)) best = { st: i - run, dist }; } run = 0;
+      }
+      const pre = Math.round(sr * 0.35), L = Math.round(sr * 0.025); if (!best || best.st < pre + L * 3) return;       // تسجيل متصل أو مقطع غير واضح: لا شيء
+      const g0 = Math.round(sr * 0.015), L2 = Math.round(sr * 0.04); let e2 = 0; for (let i = best.st - g0 - L2; i < best.st - g0; i++) e2 += d0[i] * d0[i]; const endRms = Math.sqrt(e2 / L2);   // قبل القطع بقليل (بعض الملفات تخفت آخر أجزاء من الثانية)
+      if (endRms < 0.0004) return;                                                                                   // الصوت خفت وحده قبل القطع
+      const off = new OfflineAudioContext(2, pre + Math.round(sr * 1.1), sr), seg = off.createBuffer(ab.numberOfChannels, pre, sr);
+      for (let c = 0; c < ab.numberOfChannels; c++) seg.getChannelData(c).set(ab.getChannelData(c).subarray(best.st - pre, best.st));
+      const src = off.createBufferSource(), cv = off.createConvolver(), lp = off.createBiquadFilter(); src.buffer = seg; cv.buffer = this.impulse(sr); lp.type = 'lowpass'; lp.frequency.value = 5000;
+      src.connect(cv); cv.connect(lp); lp.connect(off.destination); src.start();
+      const out = await off.startRendering(), o0 = out.getChannelData(0); let w2 = 0; for (let i = pre; i < pre + L; i++) w2 += o0[i] * o0[i];
+      const g = Math.min(8, 0.7 * endRms / (Math.sqrt(w2 / L) || 1e-6)), n = Math.round(sr * 0.9), fi = sr * 0.006, fo = sr * 0.25, tail = ac.createBuffer(2, n, sr);
+      for (let c = 0; c < 2; c++) { const o = out.getChannelData(c), t = tail.getChannelData(c); for (let i = 0; i < n; i++) t[i] = o[pre + i] * g * Math.min(1, i / fi, (n - i) / fo); }
+      this.cache.set(key, { buf: tail, at: chunkT + best.st / sr * 1000 });
+      if (this.cache.size > 40) this.cache.delete(this.cache.keys().next().value);
+    } catch { /* بلا وصل: يبقى الصوت كما هو */ }
+  },
+  play(e, waitMs) { const ac = this.ac; if (!ac || ac.state !== 'running' || waitMs < -60) return;
+    const s = ac.createBufferSource(); s.buffer = e.buf; s.connect(ac.destination); s.start(ac.currentTime + Math.max(0, waitMs) / 1000, Math.max(0, -waitMs) / 1000);
+    this.played = (this.played || 0) + 1; this.live.add(s); s.onended = () => this.live.delete(s); },
+  stop() { for (const s of this.live) { try { s.stop(); } catch { /* */ } } this.live.clear(); },
+};
+window.__tail = Tail;
+
 // الأذان يوقف التلاوة الجارية
 addEventListener('intisar-adhan', () => { const p = Player.active; if (p?.playing) p.pause(); });
 export class Player {
@@ -63,13 +122,14 @@ export class Player {
     const t = await this.loadTiming(), url = t.suras[s - 1].u;
     if (this.blobUrl) { URL.revokeObjectURL(this.blobUrl); this.blobUrl = null; }
     let src = url;
-    try { const hit = await (await caches.open(CACHE)).match(url); if (hit) src = this.blobUrl = URL.createObjectURL(await hit.blob()); } catch { /* بلا تخزين */ }
+    this.srcBlob = null; this.srcUrl = url;
+    try { const hit = await (await caches.open(CACHE)).match(url); if (hit) { this.srcBlob = await hit.blob(); src = this.blobUrl = URL.createObjectURL(this.srcBlob); } } catch { /* بلا تخزين */ }
     this.audio.src = src; this.sura = s; this.audio.playbackRate = this.S.speed;
     await new Promise((res, rej) => { const ok = () => { off(); res(); }, bad = () => { off(); rej(new Error('audio')); }, off = () => { this.audio.removeEventListener('loadedmetadata', ok); this.audio.removeEventListener('error', bad); };
       this.audio.addEventListener('loadedmetadata', ok); this.audio.addEventListener('error', bad); });
   }
   async play(seek = false) {
-    if (!this.state) return; clearTimeout(this.waiting); this.waiting = null; this.ui(this.playing, true);
+    if (!this.state) return; clearTimeout(this.waiting); this.waiting = null; this.ui(this.playing, true); Tail.stop(); this.tailKey = null; if (this.S.smooth !== false) Tail.ctx();
     try {
       const t = await this.loadTiming(), vi = this.state.vi, [s] = this.Q.verses[vi], vt = this.verseTiming(t, vi);
       const fresh = this.sura !== s || !this.audio.src; this.loading = true; try { await this.source(s); } finally { this.loading = false; }
@@ -82,15 +142,24 @@ export class Player {
     } catch (e) { this.playing = false; if (e.name !== 'AbortError') toast(navigator.onLine ? 'تعذّر تشغيل التلاوة' : 'لا يوجد اتصال، وهذه السورة غير منزّلة على الجهاز'); }
     this.ui(this.playing, false); this.paint();
   }
-  pause() { clearTimeout(this.waiting); this.waiting = null; this.playing = false; this.audio.pause(); this.ui(false, false); this.savePos(); }
+  pause() { clearTimeout(this.waiting); this.waiting = null; this.playing = false; this.audio.pause(); Tail.stop(); this.ui(false, false); this.savePos(); }
   /** يطابق الآية والكلمة المضاءة مع زمن الصوت. يعيد false إن انتهت الآية (تولّى onVerseEnd الباقي) */
   check() {
     if (!this.playing || !this.state || this.waiting || this.loading) return false;
     const t = this.timing.get(this.reciter().id); if (!t) return true; const vt = this.verseTiming(t, this.state.vi), now = this.audio.currentTime * 1000;
     if (now >= vt[1] - 30) { this.onVerseEnd(false); return false; }
+    if (now >= vt[1] - 3000 && this.S.smooth !== false && !document.hidden) this.tail(t, vt, now);
     const seg = vt[2]; let g = -1; for (let i = 0; i < seg.length; i += 3) if (now >= seg[i + 1] && now < seg[i + 2]) { g = this.Q.verseWord[this.state.vi] + seg[i] - 1; break; }
     if (g !== -1 && g !== this.state.g) { this.state.g = g; if (!document.hidden) this.paint(); }
     return true;
+  }
+  /** يجهّز وصل الآية الحالية بالتالية قبل نهايتها بثوانٍ، ويشغّله عند لحظة القطع */
+  tail(t, vt, now) {
+    const vi = this.state.vi, Q = this.Q; if (!Tail.ac || vi >= this.to || Q.verses[vi + 1]?.[0] !== Q.verses[vi][0] || this.S.gap || this.S.ayahRep !== 1 || this.once || this.focus) return;
+    const key = `${this.reciter().id}:${vi}`, e = Tail.cache.get(key);
+    if (e === undefined) { const sv = t.suras[Q.verses[vi][0] - 1].v; Tail.prepare(key, this, vt, sv[sv.length - 1][1]); return; }
+    if (!e || this.tailKey === key || now < e.at - 400) return;
+    this.tailKey = key; Tail.play(e, (e.at - now) / this.S.speed);
   }
   tick() {
     if (this.ticking || document.hidden) return; this.ticking = true;      // حلقة رسم واحدة فقط (كانت تتضاعف مع كل «تواصل بلا تقطيع»)
@@ -143,7 +212,8 @@ export class Player {
       <div class="card group">${step('from', 'من الآية')}${step('to', 'إلى الآية')}<div class="row"><small id="v-range"></small></div></div>
       <h3>التكرار والسرعة</h3>
       <div class="card group">${step('ayahRep', 'تكرار كل آية')}${step('rangeRep', 'تكرار المدى كله')}${step('speed', 'السرعة')}
-        <div class="row"><div>ردّد بعد القارئ<small>يسكت بعد كل آية بقدر طولها لتعيدها</small></div><span class="end"><button class="switch" id="o-gap" role="switch" aria-checked="${S.gap}"></button></span></div></div>
+        <div class="row"><div>ردّد بعد القارئ<small>يسكت بعد كل آية بقدر طولها لتعيدها</small></div><span class="end"><button class="switch" id="o-gap" role="switch" aria-checked="${S.gap}"></button></span></div>
+        <div class="row"><div>وصل الآيات بلا انقطاع<small>بعض التسجيلات مجمّعة آية آية فينقطع الصدى بينها؛ هذا يكمله</small></div><span class="end"><button class="switch" id="o-smooth" role="switch" aria-checked="${S.smooth !== false}"></button></span></div></div>
       <h3>الاستماع بلا إنترنت</h3>
       <div class="stack" style="margin-top:0"><button class="btn line wide" id="o-dl-sura"></button><button class="btn line wide" id="o-dl-all"></button><button class="btn danger wide" id="o-dl-del" hidden>حذف ما نُزّل لهذا القارئ</button></div><p class="muted" id="o-dl-msg" style="margin-top:.6rem;font-size:.88rem"></p>
       <div class="stack"><button class="btn gold wide" id="o-done">تمّ</button></div>`, (body, close) => {
@@ -166,6 +236,7 @@ export class Player {
           else { const p = this.page(), f = Q.pageFirst[p - 1], l = (p < 604 ? Q.pageFirst[p] : Q.N) - 1; this.from = Q.flatVerse[f]; this.to = Q.flatVerse[l]; }
           clamp(); draw(); }
       };
+      q('#o-smooth').onclick = () => { S.smooth = S.smooth === false; q('#o-smooth').setAttribute('aria-checked', S.smooth); store.save(); if (S.smooth) Tail.ctx(); else Tail.stop(); };
       q('#o-gap').onclick = () => { S.gap = !S.gap; q('#o-gap').setAttribute('aria-checked', S.gap); store.save(); this.refresh(); };
       q('#o-done').onclick = () => close(); q('#o-reciter').onclick = () => this.pickReciter();
       q('#o-dl-sura').onclick = () => this.download([Q.verses[this.state.vi][0]]);
